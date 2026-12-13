@@ -1,0 +1,686 @@
+; ============================================================================
+; GRAFBAS Interactive BASIC Interpreter (GBASIC.COM)
+; Target: TESLA PMD 85-3 (MHB8080A) under MIKROS 2.2 (CP/M 2.2)
+; ============================================================================
+
+        ORG 0100H
+        JMP GBASIC_START
+
+        INCLUDE "equ.inc"
+        INCLUDE "tokens.inc"
+        INCLUDE "cpm_io.asm"
+        INCLUDE "int16.asm"
+        INCLUDE "float32.asm"
+        INCLUDE "float32_fmt.asm"
+        INCLUDE "math32.asm"
+        INCLUDE "strings.asm"
+        INCLUDE "fileio.asm"
+        INCLUDE "using.asm"
+        INCLUDE "sound.asm"
+        INCLUDE "vram_gfx.asm"
+        INCLUDE "tokenizer.asm"
+        INCLUDE "vars.asm"
+        INCLUDE "expr.asm"
+        INCLUDE "exec.asm"
+        INCLUDE "files.asm"
+        INCLUDE "editor.asm"
+
+; --- Program Memory Pointers ---
+PROG_START_PTR: DW PROG_MEM
+PROG_END:       DW PROG_MEM     ; Points to terminating DW 0000H
+LAST_LINE_NUM:  DW 0            ; Current line '.' for EDIT, LIST, AUTO, DELETE
+
+TOK_BUF:        DS 136          ; Temporary buffer for tokenizing input line
+REPL_LINE:      DS 132          ; Raw console input line
+
+; --- Banner & Messages ---
+MSG_BANNER:
+    DB "GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)", CH_CR, CH_LF, 0
+MSG_BYTES:
+    DB " Bytes free", CH_CR, CH_LF, 0
+MSG_OK:
+    DB "Ok", CH_CR, CH_LF, 0
+MSG_STOP:
+    DB "Break", 0
+MSG_BREAK:
+    DB "^C Break", 0
+MSG_IN:
+    DB " in ", 0
+
+; Error trapping state (ON ERROR GOTO / RESUME / ERR / ERL)
+ERR_TRAP_LINE:    DW 0          ; 0 = disabled, else target line number
+IN_ERR_TRAP:      DB 0          ; 1 while inside error handler
+LAST_ERR:         DW 0          ; Last error code (1..254)
+LAST_ERL:         DW 0          ; Line number where error occurred (65535 = direct)
+ERR_RESUME_TXTPTR: DW 0         ; Saved statement start TXTPTR for RESUME
+ERR_RESUME_LINE:  DW 0          ; Saved statement line header for RESUME
+STMT_TXTPTR:      DW 0          ; Current statement start TXTPTR
+STMT_LINE_PTR:    DW 0          ; Current statement line header
+
+; Error entry points (standard MBASIC-80 Appendix J error codes!)
+ERR_NF: MVI A, 1
+        JMP RAISE_ERR_CODE
+ERR_SN: MVI A, 2
+        JMP RAISE_ERR_CODE
+ERR_RG: MVI A, 3
+        JMP RAISE_ERR_CODE
+ERR_OD: MVI A, 4
+        JMP RAISE_ERR_CODE
+ERR_FC: MVI A, 5
+        JMP RAISE_ERR_CODE
+ERR_OV: MVI A, 6
+        JMP RAISE_ERR_CODE
+ERR_OM: MVI A, 7
+        JMP RAISE_ERR_CODE
+ERR_UL: MVI A, 8
+        JMP RAISE_ERR_CODE
+ERR_BS: MVI A, 9
+        JMP RAISE_ERR_CODE
+ERR_DD: MVI A, 10
+        JMP RAISE_ERR_CODE
+ERR_DZ: MVI A, 11
+        JMP RAISE_ERR_CODE
+ERR_ID: MVI A, 12
+        JMP RAISE_ERR_CODE
+ERR_TM: MVI A, 13
+        JMP RAISE_ERR_CODE
+ERR_OS: MVI A, 14
+        JMP RAISE_ERR_CODE
+ERR_ST: MVI A, 15
+        JMP RAISE_ERR_CODE
+ERR_CN: MVI A, 17
+        JMP RAISE_ERR_CODE
+ERR_UF: MVI A, 18
+        JMP RAISE_ERR_CODE
+ERR_NR: MVI A, 19
+        JMP RAISE_ERR_CODE
+ERR_RE: MVI A, 20
+        JMP RAISE_ERR_CODE
+ERR_WH: MVI A, 26
+        JMP RAISE_ERR_CODE
+ERR_WE: MVI A, 27
+        JMP RAISE_ERR_CODE
+ERR_FN: MVI A, 53
+        JMP RAISE_ERR_CODE
+ERR_DF: MVI A, 61
+        JMP RAISE_ERR_CODE
+
+; Compact lookup table: [code(1B), ch1, ch2] -> prints "?<ch1><ch2> Error"
+ERR_CODE_TBL:
+    DB 1,  'N','F',  2,  'S','N',  3,  'R','G',  4,  'O','D'
+    DB 5,  'F','C',  6,  'O','V',  7,  'O','M',  8,  'U','L'
+    DB 9,  'B','S',  10, 'D','D',  11, '/','0',  12, 'I','D'
+    DB 13, 'T','M',  14, 'O','S',  15, 'L','S',  17, 'C','N'
+    DB 18, 'U','F',  19, 'N','R',  20, 'R','E',  26, 'W','H'
+    DB 27, 'W','E',  50, 'F','O',  52, 'B','N',  53, 'F','N'
+    DB 54, 'F','M',  55, 'A','O',  61, 'D','F',  62, 'I','E'
+    DB 63, 'B','R',  64, 'N','M',  0
+MSG_ERR_TAIL:
+    DB " Error", 0
+
+; ----------------------------------------------------------------------------
+; RAISE_ERR_CODE: Handle error code in A (1..254).
+; If ON ERROR GOTO is active and not already in trap, transfer to handler!
+; Otherwise print "?XX Error [in linenum]" and return cleanly to REPL.
+; ----------------------------------------------------------------------------
+RAISE_ERR_CODE:
+    ; Always restore output to console
+    MOV B, A
+    XRA A
+    STA RT_OUT_DEV
+    ; Record LAST_ERR and LAST_ERL
+    MOV L, B
+    MVI H, 0
+    SHLD LAST_ERR
+    LHLD CUR_LINE_NUM
+    SHLD LAST_ERL
+    MOV A, H
+    ANA L
+    CPI 0FFH
+    JZ .NOT_DIR_LN
+    SHLD LAST_LINE_NUM
+.NOT_DIR_LN:
+    ; Check if ON ERROR GOTO trap is active and IN_ERR_TRAP == 0
+    LDA IN_ERR_TRAP
+    ORA A
+    JNZ PRINT_ERR_HALT
+    LHLD ERR_TRAP_LINE
+    MOV A, H
+    ORA L
+    JZ PRINT_ERR_HALT
+    ; Save resume pointers from current statement start
+    LHLD STMT_TXTPTR
+    SHLD ERR_RESUME_TXTPTR
+    LHLD STMT_LINE_PTR
+    SHLD ERR_RESUME_LINE
+    MVI A, 1
+    STA IN_ERR_TRAP
+    ; Reset CPU stack and jump into RUN_LOOP at ERR_TRAP_LINE!
+    LHLD TOP_STACK
+    SPHL
+    MVI A, 1
+    STA RUNNING
+    LHLD ERR_TRAP_LINE
+    CALL JUMP_TO_LINE
+    CALL RUN_LOOP
+    JMP REPL_OK_RETURN
+
+PRINT_ERR_HALT:
+    XRA A
+    STA RT_OUT_DEV
+    STA IN_ERR_TRAP
+    LDA RT_CON_COL
+    ORA A
+    JZ .P
+    CALL RT_CRLF
+.P:
+    ; Look up 2-char error code in ERR_CODE_TBL (default "UE" = unprintable)
+    LDA LAST_ERR
+    MOV B, A
+    LXI H, ERR_CODE_TBL
+    MVI D, 'U'
+    MVI E, 'E'
+.EL:
+    MOV A, M
+    ORA A
+    JZ .EF
+    CMP B
+    JZ .EM
+    INX H
+    INX H
+    INX H
+    JMP .EL
+.EM:
+    INX H
+    MOV D, M
+    INX H
+    MOV E, M
+.EF:
+    MVI A, '?'
+    CALL RT_PUTCH
+    MOV A, D
+    CALL RT_PUTCH
+    MOV A, E
+    CALL RT_PUTCH
+    LXI H, MSG_ERR_TAIL
+    CALL RT_PUTS_Z
+    LDA RUNNING
+    ORA A
+    JZ .DONE
+    LXI H, MSG_IN
+    CALL RT_PUTS_Z
+    LHLD LAST_ERL
+    LXI D, STR_NUMBUF
+    MVI A, 0
+    CALL RT_ITOA
+    XCHG
+    CALL RT_PUTS_Z
+.DONE:
+    CALL RT_CRLF
+    XRA A
+    STA RUNNING
+    JMP REPL_TOP
+
+; ----------------------------------------------------------------------------
+; GBASIC_START: Entry point at 0100H
+; ----------------------------------------------------------------------------
+GBASIC_START:
+    ; Set SP from CP/M BDOS top of TPA (0006H) rounded down to page
+    LHLD CPM_BDOS_ADDR
+    MVI L, 0
+    SHLD TOP_STACK
+    SPHL
+    ; Reserve 384 bytes for CPU stack + 528 bytes for CP/M file slots (#1..#3)
+    LXI D, -(0180H + RT_FIO_TOTAL_SZ)
+    DAD D
+    SHLD STR_TOP
+    CALL RT_FIO_INIT
+    LXI H, VARS_ENUM_STRS
+    SHLD STR_ENUM_PTR
+    CALL VARS_RESET_TYPES
+    CALL RT_RESET_USR
+    CALL PROG_INIT
+    CALL EXEC_RESET_STACKS
+
+    ; Check if a filename was passed in raw CP/M command tail (0080H)
+    ; (Avoids CP/M 2.2 CCP's 005CH '_' delimiter truncation on names like DEMO_GFX!)
+    LDA CPM_DMA
+    MOV B, A
+    LXI H, CPM_DMA + 1
+    CALL RT_NEXT_CMD_ARG
+    JNC .INTERACTIVE
+    XCHG                        ; HL = arg1 ptr
+    MOV B, C                    ; B = arg1 len
+    LXI D, FILE_FCB
+    CALL RT_PARSE_FCB
+    LDA FILE_FCB+9
+    CPI ' '
+    JNZ .AUTO_LD
+    MVI A, 'B'
+    STA FILE_FCB+9
+    MVI A, 'A'
+    STA FILE_FCB+10
+    MVI A, 'S'
+    STA FILE_FCB+11
+.AUTO_LD:
+    CALL LOAD_FROM_FCB
+    CALL CMD_RUN_START
+    CALL RUN_LOOP
+    JMP REPL_OK_RETURN
+
+.INTERACTIVE:
+    LXI H, MSG_BANNER
+    CALL RT_PUTS_Z
+    ; Print free bytes
+    LHLD HEAP_END
+    XCHG
+    LHLD STR_TOP
+    XCHG                        ; DE = STR_TOP, HL = HEAP_END
+    CALL RT_ISUB
+    LXI D, STR_NUMBUF
+    MVI A, 0
+    CALL RT_ITOA
+    XCHG
+    CALL RT_PUTS_Z
+    LXI H, MSG_BYTES
+    CALL RT_PUTS_Z
+
+; ----------------------------------------------------------------------------
+; REPL Loop
+; ----------------------------------------------------------------------------
+REPL_OK_RETURN:
+    LHLD TOP_STACK
+    SPHL
+    LXI H, MSG_OK
+    CALL RT_PUTS_Z
+REPL_TOP:
+    LHLD TOP_STACK
+    SPHL
+    XRA A
+    STA RUNNING
+    LXI H, 0
+    SHLD CUR_LINE_PTR
+    LXI H, 0FFFFH
+    SHLD CUR_LINE_NUM
+.PROMPT_LOOP:
+    LXI H, REPL_LINE
+    CALL RT_READLINE
+    ; If empty line (or EOF on stdin in batch mode? Handle 1AH cleanly!), loop
+    ORA A
+    JZ .CHK_EOF
+    LXI H, REPL_LINE
+    ; Skip leading spaces
+.SP:
+    MOV A, M
+    CPI ' '
+    JNZ .CHK_NUM
+    INX H
+    JMP .SP
+.CHK_NUM:
+    ORA A
+    JZ .PROMPT_LOOP
+    CPI CH_EOF
+    JZ CPM_WBOOT
+    CALL IS_DIGIT
+    JC .EDIT_PROG_LINE
+    ; Direct-mode statement: tokenize into TOK_BUF and execute!
+    LXI D, TOK_BUF
+    CALL TOKENIZE_LINE
+    LXI H, TOK_BUF
+    SHLD TXTPTR
+    CALL RUN_LOOP
+    JMP REPL_OK_RETURN
+.EDIT_PROG_LINE:
+    CALL STORE_ASCII_LINE
+    JMP .PROMPT_LOOP
+.CHK_EOF:
+    ; In batch stdin simulation, empty line on EOF exits if stdin exhausted? No, just re-prompt
+    ; unless char 0 == 1AH.
+    JMP .PROMPT_LOOP
+
+; Helper for autoload
+CMD_RUN_START:
+    CALL EXEC_RESET_STACKS
+    CALL VARS_CLEAR
+    LHLD PROG_START_PTR
+    MOV E, M
+    INX H
+    MOV D, M
+    MOV A, D
+    ORA E
+    RZ
+    DCX H
+    SHLD CUR_LINE_PTR
+    INX H
+    INX H
+    MOV E, M
+    INX H
+    MOV D, M
+    XCHG
+    SHLD CUR_LINE_NUM
+    XCHG
+    INX H
+    SHLD TXTPTR
+    MVI A, 1
+    STA RUNNING
+    RET
+
+; ----------------------------------------------------------------------------
+; PROG_INIT: Initialize empty program (DW 0000H at PROG_MEM) & clear vars
+; ----------------------------------------------------------------------------
+PROG_INIT:
+    LXI H, PROG_MEM
+    SHLD PROG_START_PTR
+    SHLD PROG_END
+    MVI M, 0
+    INX H
+    MVI M, 0
+    CALL VARS_RESET_TYPES
+    JMP VARS_CLEAR
+
+; ----------------------------------------------------------------------------
+; STORE_ASCII_LINE: Parse leading line number from ASCII at (HL),
+; tokenize rest into TOK_BUF, and insert/replace/delete line in program.
+; ----------------------------------------------------------------------------
+STORE_ASCII_LINE:
+    ; Skip leading spaces
+.SP:
+    MOV A, M
+    CPI ' '
+    JNZ .NUM
+    INX H
+    JMP .SP
+.NUM:
+    CALL IS_DIGIT
+    RNC                         ; Ignore lines without line numbers when loading
+    ; Parse 16-bit unsigned line number into DE
+    LXI D, 0
+.NL:
+    MOV A, M
+    CALL IS_DIGIT
+    JNC .GOT_NUM
+    SUI '0'
+    MOV C, A
+    PUSH H
+    MOV H, D
+    MOV L, E
+    DAD H
+    DAD H
+    DAD D
+    DAD H                       ; DE * 10
+    MOV E, C
+    MVI D, 0
+    DAD D
+    XCHG
+    POP H
+    INX H
+    JMP .NL
+.GOT_NUM:
+    ; Update current line '.' (LAST_LINE_NUM)
+    XCHG
+    SHLD LAST_LINE_NUM
+    XCHG
+    ; Skip single space after line number (MBASIC convention)
+    MOV A, M
+    CPI ' '
+    JNZ .TOK
+    INX H
+.TOK:
+    PUSH D                      ; Save line_num
+    ; If rest of line is empty -> delete line!
+    MOV A, M
+    ORA A
+    JNZ .DO_INS
+    POP H                       ; HL = line_num
+    CALL DELETE_LINE
+    JMP VARS_CLEAR
+.DO_INS:
+    LXI D, TOK_BUF
+    CALL TOKENIZE_LINE          ; C = tok_len (excluding NUL)
+    POP H                       ; HL = line_num
+    PUSH H
+    PUSH B
+    ; First delete any existing line with the same number
+    CALL DELETE_LINE
+    POP B                       ; C = tok_len
+    POP H                       ; HL = line_num
+    CALL INSERT_LINE
+    JMP VARS_CLEAR
+
+; ----------------------------------------------------------------------------
+; FIND_LINE: Find line with number == HL (or insertion point if not found).
+; Returns: CY=1 if exact match, CY=0 if not found; HL = pointer to line header
+;          (first line with num >= target, or PROG_END).
+; ----------------------------------------------------------------------------
+FIND_LINE:
+    XCHG                        ; DE = target line_num
+    LHLD PROG_START_PTR
+.LOOP:
+    MOV C, M
+    INX H
+    MOV B, M                    ; BC = next_ptr
+    DCX H
+    MOV A, B
+    ORA C
+    JZ .NOT_FOUND               ; Reached end sentinel 0000H
+    ; Compare line_num at HL+2..3 with DE
+    PUSH H
+    INX H
+    INX H
+    MOV A, M                    ; cur_lo
+    INX H
+    MOV H, M                    ; cur_hi
+    MOV L, A                    ; HL = cur_num
+    ; Unsigned compare HL (cur) vs DE (target)
+    MOV A, H
+    CMP D
+    JC .NEXT                    ; cur < target
+    JNZ .GT                     ; cur > target
+    MOV A, L
+    CMP E
+    JC .NEXT                    ; cur < target
+    JZ .EXACT                   ; cur == target!
+.GT:
+    POP H                       ; HL = insertion point
+    ORA A                       ; CY=0
+    RET
+.EXACT:
+    POP H                       ; HL = exact line header
+    STC                         ; CY=1
+    RET
+.NEXT:
+    POP H
+    MOV H, B
+    MOV L, C                    ; HL = next_ptr
+    JMP .LOOP
+.NOT_FOUND:
+    ORA A                       ; CY=0, HL = PROG_END
+    RET
+
+; ----------------------------------------------------------------------------
+; DELETE_LINE: Delete line with number HL if present, compacting memory & relinking.
+; ----------------------------------------------------------------------------
+DELETE_LINE:
+    CALL FIND_LINE
+    RNC                         ; Not present
+    ; HL = start of line to delete; next_ptr = (HL)
+    MOV E, M
+    INX H
+    MOV D, M
+    DCX H                       ; DE = next_ptr (start of tail), HL = dest
+    ; Bytes to move = (PROG_END + 2) - DE
+    PUSH H                      ; Save dest
+    LHLD PROG_END
+    INX H
+    INX H                       ; HL = PROG_END + 2
+    MOV A, L
+    SUB E
+    MOV C, A
+    MOV A, H
+    SBB D
+    MOV B, A                    ; BC = byte count to copy down
+    ; Delta = DE - dest -> new PROG_END = PROG_END - (DE - dest)
+    POP H                       ; HL = dest
+.CP:
+    MOV A, B
+    ORA C
+    JZ .DONE_CP
+    LDAX D
+    MOV M, A
+    INX D
+    INX H
+    DCX B
+    JMP .CP
+.DONE_CP:
+    ; HL now points 2 bytes past new PROG_END
+    DCX H
+    DCX H
+    SHLD PROG_END
+    JMP RELINK_LINES
+
+; ----------------------------------------------------------------------------
+; INSERT_LINE: Insert line_num HL with tokenized text in TOK_BUF (length C).
+; ----------------------------------------------------------------------------
+INSERT_LINE:
+    SHLD .INS_NUM
+    MOV A, C
+    STA .INS_LEN
+    ; Total new line size = 2 (next_ptr) + 2 (line_num) + tok_len + 1 (NUL) = tok_len + 5
+    ADI 5
+    MOV C, A
+    MVI B, 0
+    ; Check memory room: PROG_END + 2 + BC < STR_TOP - 256
+    LHLD PROG_END
+    DAD B
+    LXI D, 260
+    DAD D
+    XCHG                        ; DE = needed end
+    LHLD STR_TOP
+    MOV A, L
+    SUB E
+    MOV A, H
+    SBB D
+    JC ERR_OM
+    ; Find insertion point
+    LHLD .INS_NUM
+    CALL FIND_LINE              ; HL = insertion point (clobbers BC!)
+    SHLD .INS_POS
+    LDA .INS_LEN
+    ADI 5
+    MOV C, A
+    MVI B, 0                    ; Restore BC = new line size
+    ; Shift tail [INS_POS .. PROG_END+1] upward by BC bytes (copy backwards!)
+    ; Count = (PROG_END + 2) - INS_POS
+    XCHG                        ; DE = INS_POS
+    LHLD PROG_END
+    INX H
+    INX H                       ; HL = old_end = PROG_END + 2
+    MOV A, L
+    SUB E
+    MOV E, A
+    MOV A, H
+    SBB D
+    MOV D, A                    ; DE = count of bytes to shift
+    ; Source ptr = old_end - 1, Dest ptr = old_end + BC - 1
+    PUSH H
+    DAD B
+    SHLD .NEW_END2              ; Save new PROG_END + 2
+    DCX H                       ; HL = dest_last
+    XCHG                        ; DE = dest_last, HL = count
+    XTHL                        ; Stack = count, HL = old_end
+    DCX H                       ; HL = src_last
+    POP B                       ; BC = count
+.SHIFT_UP:
+    MOV A, B
+    ORA C
+    JZ .WRITE_LINE
+    MOV A, M
+    STAX D
+    DCX H
+    DCX D
+    DCX B
+    JMP .SHIFT_UP
+.WRITE_LINE:
+    LHLD .NEW_END2
+    DCX H
+    DCX H
+    SHLD PROG_END
+    ; Write [placeholder next_ptr(2), line_num(2), TOK_BUF(INS_LEN), 00H] at INS_POS
+    LHLD .INS_POS
+    MVI M, 0FFH
+    INX H
+    MVI M, 0FFH
+    INX H
+    XCHG
+    LHLD .INS_NUM
+    XCHG
+    MOV M, E
+    INX H
+    MOV M, D
+    INX H
+    LXI D, TOK_BUF
+    LDA .INS_LEN
+    MOV B, A
+.CP_TOK:
+    MOV A, B
+    ORA A
+    JZ .TERM
+    LDAX D
+    MOV M, A
+    INX D
+    INX H
+    DCR B
+    JMP .CP_TOK
+.TERM:
+    MVI M, 0
+    JMP RELINK_LINES
+
+.INS_NUM:  DW 0
+.INS_LEN:  DB 0
+.INS_POS:  DW 0
+.NEW_END2: DW 0
+
+; ----------------------------------------------------------------------------
+; RELINK_LINES: Recompute all next_ptr links from PROG_START_PTR to PROG_END
+; ----------------------------------------------------------------------------
+RELINK_LINES:
+    LHLD PROG_START_PTR
+.LOOP:
+    ; Check if HL == PROG_END
+    XCHG
+    LHLD PROG_END
+    MOV A, L
+    CMP E
+    JNZ .MORE
+    MOV A, H
+    CMP D
+    JZ .END
+.MORE:
+    XCHG                        ; HL = current line header
+    PUSH H                      ; Save header addr
+    LXI D, 4                    ; Skip next_ptr(2) + line_num(2)
+    DAD D
+.FIND_NUL:
+    MOV A, M
+    INX H
+    ORA A
+    JNZ .FIND_NUL
+    ; HL now points to start of next line!
+    XCHG                        ; DE = next line addr
+    POP H                       ; HL = current header addr
+    MOV M, E
+    INX H
+    MOV M, D
+    XCHG                        ; HL = next line addr
+    JMP .LOOP
+.END:
+    MVI M, 0
+    INX H
+    MVI M, 0
+    RET
+
+TOP_STACK:      DW 0A000H
+
+; Start of dynamic BASIC program storage (immediately after interpreter code/data)
+PROG_MEM:
+        END

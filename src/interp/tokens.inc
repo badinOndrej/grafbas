@@ -1,0 +1,160 @@
+; ============================================================================
+; GRAFBAS Keyword Token Definitions (80H..0FDH)
+; ============================================================================
+
+; Statements (80H..C9H)
+TOK_PRINT       EQU 80H
+TOK_LET         EQU 81H
+TOK_IF          EQU 82H
+TOK_THEN        EQU 83H
+TOK_ELSE        EQU 84H
+TOK_GOTO        EQU 85H
+TOK_GOSUB       EQU 86H
+TOK_RETURN      EQU 87H
+TOK_FOR         EQU 88H
+TOK_TO          EQU 89H
+TOK_STEP        EQU 8AH
+TOK_NEXT        EQU 8BH
+TOK_WHILE       EQU 8CH
+TOK_WEND        EQU 8DH
+TOK_REM         EQU 8EH
+TOK_END         EQU 8FH
+TOK_STOP        EQU 90H
+TOK_CONT        EQU 91H
+TOK_DIM         EQU 92H
+TOK_CLEAR       EQU 93H
+TOK_INPUT       EQU 94H
+TOK_LINE        EQU 95H
+TOK_DATA        EQU 96H
+TOK_READ        EQU 97H
+TOK_RESTORE     EQU 98H
+TOK_ON          EQU 99H
+TOK_DEF         EQU 9AH
+TOK_FN          EQU 9BH
+TOK_DEFINT      EQU 9CH
+TOK_DEFSNG      EQU 9DH
+TOK_DEFSTR      EQU 9EH
+TOK_SWAP        EQU 9FH
+TOK_POKE        EQU 0A0H
+TOK_OUT         EQU 0A1H
+TOK_SOUND       EQU 0A2H
+TOK_BEEP        EQU 0A3H
+TOK_PAUSE       EQU 0A4H
+TOK_RANDOMIZE   EQU 0A5H
+TOK_CLS         EQU 0A6H
+TOK_COLOR       EQU 0A7H
+TOK_PSET        EQU 0A8H
+TOK_PRESET      EQU 0A9H
+TOK_CIRCLE      EQU 0AAH
+TOK_PAINT       EQU 0ABH
+TOK_BPLOT       EQU 0ACH
+TOK_GPRINT      EQU 0ADH
+TOK_WINDOW      EQU 0AEH
+TOK_LOCATE      EQU 0AFH
+TOK_SCREEN      EQU 0B0H
+; Interactive / CP/M commands
+TOK_NEW         EQU 0B1H
+TOK_RUN         EQU 0B2H
+TOK_LIST        EQU 0B3H
+TOK_LOAD        EQU 0B4H
+TOK_SAVE        EQU 0B5H
+TOK_FILES       EQU 0B6H
+TOK_KILL        EQU 0B7H
+TOK_DELETE      EQU 0B8H
+TOK_SYSTEM      EQU 0B9H
+; Extended MBASIC-80 statements (BAH..C9H)
+TOK_WIDTH       EQU 0BAH
+TOK_WRITE       EQU 0BBH
+TOK_LPRINT      EQU 0BCH
+TOK_LLIST       EQU 0BDH
+TOK_LSET        EQU 0BEH
+TOK_RSET        EQU 0BFH
+TOK_OPTION      EQU 0C0H
+TOK_BASE        EQU 0C1H
+TOK_TRON        EQU 0C2H
+TOK_TROFF       EQU 0C3H
+TOK_WAIT        EQU 0C4H
+TOK_ERASE       EQU 0C5H
+TOK_ERROR       EQU 0C6H
+TOK_RESUME      EQU 0C7H
+TOK_CALL        EQU 0C8H
+TOK_USING       EQU 0C9H
+TOK_LAST_STMT   EQU 0C9H
+
+; Operators & PRINT modifiers (CAH..D2H)
+TOK_AND         EQU 0CAH
+TOK_OR          EQU 0CBH
+TOK_XOR         EQU 0CCH
+TOK_EQV         EQU 0CDH
+TOK_IMP         EQU 0CEH
+TOK_NOT         EQU 0CFH
+TOK_MOD         EQU 0D0H
+TOK_TAB         EQU 0D1H
+TOK_SPC         EQU 0D2H
+
+; Built-in Functions & Read-only System Vars (D3H..FDH)
+TOK_FIRST_FN    EQU 0D3H
+TOK_ABS         EQU 0D3H
+TOK_SGN         EQU 0D4H
+TOK_INT         EQU 0D5H
+TOK_FIX         EQU 0D6H
+TOK_CINT        EQU 0D7H
+TOK_CSNG        EQU 0D8H
+TOK_SQR         EQU 0D9H
+TOK_SIN         EQU 0DAH
+TOK_COS         EQU 0DBH
+TOK_TAN         EQU 0DCH
+TOK_ATN         EQU 0DDH
+TOK_LOG         EQU 0DEH
+TOK_EXP         EQU 0DFH
+TOK_RND         EQU 0E0H
+TOK_LEN         EQU 0E1H
+TOK_ASC         EQU 0E2H
+TOK_CHR         EQU 0E3H        ; CHR$
+TOK_LEFT        EQU 0E4H        ; LEFT$
+TOK_RIGHT       EQU 0E5H        ; RIGHT$
+TOK_MID         EQU 0E6H        ; MID$
+TOK_STR         EQU 0E7H        ; STR$
+TOK_VAL         EQU 0E8H
+TOK_HEX         EQU 0E9H        ; HEX$
+TOK_SPACE       EQU 0EAH        ; SPACE$
+TOK_STRING      EQU 0EBH        ; STRING$
+TOK_INSTR       EQU 0ECH
+TOK_PEEK        EQU 0EDH
+TOK_INP         EQU 0EEH
+TOK_FRE         EQU 0EFH
+TOK_POS         EQU 0F0H
+TOK_POINT       EQU 0F1H
+TOK_INKEY       EQU 0F2H        ; INKEY$
+TOK_USR         EQU 0F3H
+TOK_OCT         EQU 0F4H        ; OCT$
+TOK_LPOS        EQU 0F5H        ; LPOS
+TOK_INPUT_S     EQU 0F6H        ; INPUT$
+TOK_MKI         EQU 0F7H        ; MKI$
+TOK_MKS         EQU 0F8H        ; MKS$
+TOK_CVI         EQU 0F9H        ; CVI
+TOK_CVS         EQU 0FAH        ; CVS
+TOK_VARPTR      EQU 0FBH        ; VARPTR
+TOK_ERR         EQU 0FCH        ; ERR
+TOK_ERL         EQU 0FDH        ; ERL
+TOK_LAST_FN     EQU 0FDH
+
+; Extended 2-byte statement/command tokens: [TOK_EXT_PREFIX (0FEH), XTOK_*]
+TOK_EXT_PREFIX  EQU 0FEH
+XTOK_AUTO       EQU 01H
+XTOK_RENUM      EQU 02H
+XTOK_MERGE      EQU 03H
+XTOK_EDIT       EQU 04H
+XTOK_NULL       EQU 05H
+XTOK_NAME       EQU 06H
+XTOK_AS         EQU 07H
+XTOK_RESET      EQU 08H
+XTOK_OPEN       EQU 09H
+XTOK_CLOSE      EQU 0AH
+XTOK_FIELD      EQU 0BH
+XTOK_GET        EQU 0CH
+XTOK_PUT        EQU 0DH
+XTOK_EOF        EQU 0EH
+XTOK_LOC        EQU 0FH
+XTOK_LOF        EQU 10H
+XTOK_LAST       EQU 10H
