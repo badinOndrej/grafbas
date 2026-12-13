@@ -1,0 +1,150 @@
+% ============================================================================
+\chapter{System Architecture \& TESLA PMD 85-3 Hardware}
+% ============================================================================
+
+\textbf{GRAFBAS} is a complete BASIC-80 and graphics development environment built for the \textbf{TESLA PMD 85-3} (MHB8080A / Intel 8080A CPU clocked at 2.048\,MHz, 64\,KB DRAM) running \textbf{MIKROS 2.2} (a Czechoslovak adaptation of Digital Research CP/M 2.2).
+
+The distribution consists of three native CP/M files:
+\begin{itemize}
+  \item \textbf{\code{GBASIC.COM}} (\code{31,630} bytes, ends at \code{7C8EH}): Interactive tokenized BASIC interpreter, full MBASIC-80 line editor (\kw{EDIT}), \kw{AUTO}/\kw{RENUM}/\kw{MERGE}, \kw{PRINT USING}, CP/M disk file I/O, mark-compact string garbage collector, and direct PMD 85-3 VideoRAM graphics.
+  \item \textbf{\code{GBASC.COM}} (\code{16,458} bytes, ends at \code{414AH}): Native on-target Intel 8080 BASIC compiler. Reads ASCII \code{.BAS} files directly on the PMD 85-3 and emits standalone native \code{.COM} executables in a single pass with forward-reference backpatching---no external assembler or linker required.
+  \item \textbf{\code{GRT.BIN}} (\code{17,032} bytes, ends at \code{4388H}): Shared Intel 8080 runtime library streamed from disk by \code{GBASC.COM} into the start (\code{0100H}) of every generated \code{.COM} executable.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{PMD 85-3 VideoRAM Architecture}
+% ----------------------------------------------------------------------------
+
+Unlike systems with character-only CRTCs, the TESLA PMD 85-3 has a pure bitmap framebuffer occupying the top \textbf{16\,KB} of its 64\,KB address space (\code{C000H--FFFFH}).
+
+\subsection{Scanline Stride \& Hidden Scratchpad}
+The display has \textbf{256 scanlines} ($Y = 0$ at top to $Y = 255$ at bottom), each allocated a \textbf{64-byte} stride in memory ($256 \times 64 = 16,384$ bytes):
+\begin{itemize}
+  \item \textbf{Bytes \code{0..47} (\code{xx00H..xx2FH}):} Visible pixels. Each byte encodes \textbf{6 horizontal pixels} in bits \code{0..5} (bit \code{0} = leftmost pixel, bit \code{5} = rightmost pixel), yielding $48 \times 6 = \mathbf{288}$ horizontal pixels ($X = 0..287$).
+  \item \textbf{Bits \code{6..7} of each visible byte:} Hardware color/intensity attribute (\code{0..3}) shared by all 6 horizontal pixels in that byte cell. On a monochrome monitor these select brightness/blinking; on a ColorAce / RGB display they select the 4 hardware colors (white, green, red, yellow/cyan depending on palette).
+  \item \textbf{Bytes \code{48..63} (\code{xx30H..xx3FH}):} \textbf{Hidden scratchpad RAM} (not displayed on screen). The PMD 85-3 Monitor ROM and MIKROS 2.2 store critical system variables here (such as \code{C03AH} color, \code{C03EH} cursor, \code{C134H} keyboard buffer, \code{C170H--C174H} coordinate cursor, \code{C1FAH} mode). GRAFBAS strictly clips all VRAM writes to columns \code{0..47} and never corrupts hidden bytes.
+\end{itemize}
+
+Because every scanline stride is an exact power of two (64 bytes), the byte address of pixel $(X, Y)$ is computed without multiplication:
+\[
+  \text{col} = \lfloor X / 6 \rfloor \in [0, 47], \qquad
+  \text{bit} = X \bmod 6 \in [0, 5],
+\]
+\[
+  H = \code{0C0H} \mathbin{|} (Y \gg 2), \qquad
+  L = ((Y \mathbin{\&} 3) \ll 6) \mathbin{|} \text{col}.
+\]
+
+\subsection{AllRAM \code{PC4} Paging Safety (\code{E000H--FFFFH})}
+On the PMD 85-3, the 8\,KB Monitor ROM (\code{E000H--FFFFH}) overlays the \textbf{lower half of VideoRAM} ($Y = 128..255$) for CPU \emph{reads} (CPU writes always pass through to VideoRAM). If software tries to read or read-modify-write a pixel at $Y \ge 128$ while ROM is enabled, it reads Monitor ROM opcodes instead of VideoRAM pixels---corrupting lines, circles, \kw{PAINT}, \kw{POINT}, and \kw{GET}/\kw{PUT}.
+
+GRAFBAS solves this cleanly using system 8255 PPI Port C bit 4 (\code{PC4}) via Bit Set/Reset (BSR) commands on port \code{0F7H}:
+\begin{enumerate}
+  \item \code{GFX\_ENTER\_VRAM} reads bit 4 of port \code{0F6H}, saves it, and outputs \code{08H} to port \code{0F7H} (\code{PC4 = 0}: AllRAM mode, disconnecting ROM for reads).
+  \item The graphics primitive performs all VRAM reads and read-modify-writes safely across the full $Y = 0..255$ screen.
+  \item \code{GFX\_LEAVE\_VRAM} outputs \code{09H} to port \code{0F7H} (\code{PC4 = 1}: reconnects Monitor ROM) if it was previously enabled, before returning to BASIC or CP/M BDOS.
+\end{enumerate}
+Because BSR commands alter only a single bit of Port C, \code{PC2} (speaker / key-beep mute) and \code{PC3} (red CapsLock LED) are never disturbed.
+
+\subsection{Why Direct VideoRAM + Hybrid MIKROS \kw{CLS}?}
+GRAFBAS bypasses slow Monitor ROM drawing calls (\code{DPOINT}, \code{INPOL}, \code{DCHAR1}) for all graphics primitives:
+\begin{itemize}
+  \item \textbf{Turbo incremental VRAM Bresenham (\kw{LINE}):} Computes the starting VRAM pointer and 6-pixel bitmask once per line, then steps \code{HL} by $\pm 64$ bytes and shifts bitmask \code{B} in registers ($\sim$133 T-states/pixel---faster than Monitor ROM \code{INPOL} while supporting full $X = 0..287$, all 4 colors, and clipping).
+  \item \textbf{Byte-wide horizontal fills (\kw{LINE ..., BF}, \kw{PAINT}):} Blasts 6 pixels per single memory write for interior cells.
+  \item \textbf{6-pixel byte-skipping flood fill (\kw{PAINT}):} Skips entire empty (\code{00H}) and already-filled (\code{3FH}) 6-pixel cells during span scanning ($\sim$16$\times$ faster than per-pixel scanning; fills a radius-80 circle in $\sim$1.1\,s).
+  \item \textbf{Turbo 6-pixel aligned software blitter (\kw{GET}/\kw{PUT}):} Copies 6 pixels per 6--7 instructions in aligned \kw{XOR}/\kw{PSET} mode ($\sim$27\,FPS in \code{DONKEY.COM}).
+  \item \textbf{MIKROS-synchronized \kw{CLS}:} \kw{CLS} delegates clearing to the MIKROS 2.2 console driver via BDOS 9 (\code{01H 1AH 1FH \$}), which clears all 256 scanlines and homes the BIOS cursor cleanly. Right after BDOS 9, GRAFBAS locates and hides MIKROS's freshly drawn top-left underline cursor (\code{col 0, y=0..15}) so graphics screens remain spotless, then XOR-restores it automatically right before the next BDOS \code{CONOUT}/\code{READBUF} or program exit so MIKROS never leaves a ghost underline under printed text.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Memory Map \& Resource Budgets}
+% ----------------------------------------------------------------------------
+
+A stock TESLA PMD 85-3 contains \textbf{64\,KB of physical DRAM}: 48\,KB of main RAM (\code{0000H--BFFFH}) and 16\,KB of VideoRAM (\code{C000H--FFFFH}). Under MIKROS 2.2, CCP, BDOS, and BIOS reside at the top of the 48\,KB RAM region (BDOS typically starts around \code{A000H--AC00H}, with its exact address stored at \code{0006H}), providing $\sim$40--43\,KB of Transient Program Area (TPA).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\sffamily\footnotesize, box/.style={draw=Navy, thick, minimum width=12.4cm, align=center}]
+  \node[box, fill=WarnBg, minimum height=1.05cm] (vram2) at (0,6.2) {\textbf{E000H -- FFFFH (8\,KB)}\\Lower VideoRAM ($Y=128..255$) / Monitor ROM (paged via 8255 \code{PC4})};
+  \node[box, fill=LightBg, minimum height=1.0cm] (vram1) at (0,5.15) {\textbf{C000H -- DFFFH (8\,KB)}\\Upper VideoRAM ($Y=0..127$) + Monitor/MIKROS Scratchpad \code{xx30H..xx3FH}};
+  \node[box, fill=RuleGray!40, minimum height=0.9cm] (cpm) at (0,4.18) {\textbf{A000H+ -- BFFFH}\\MIKROS 2.2 (CCP / BDOS / BIOS) \textemdash\ word at \code{0006H} = TPA Top};
+  \node[box, fill=Teal!15, minimum height=0.88cm] (stk) at (0,3.26) {\textbf{TPA Top $-$ 912\,B}\\CPU Stack (384\,B) + 3 Dynamic CP/M File Slots (3 $\times$ 176\,B = 528\,B)};
+  \node[box, fill=white, minimum height=1.45cm] (free) at (0,2.06) {\textbf{Free BASIC / Compiled Program Heap}\\Program + Scalars + Arrays $\uparrow$ \qquad $\downarrow$ Dynamic String Pool (\code{RT\_STR\_GC})\\{\scriptsize (\kw{PAINT} dynamically borrows up to 384\,B from the free gap between vars and strings)}};
+  \node[box, fill=Navy!12, minimum height=1.25cm] (bin) at (0,0.68) {\textbf{0100H -- Binary End}\\{\scriptsize \code{GBASIC.COM}: 31,630\,B (\code{7C8EH}) \textbar\ \code{GRT.BIN}: 17,032\,B (\code{4388H})}\\{\scriptsize \code{GBASC.COM}: 16,458\,B (\code{414AH}) + 7\,KB compiler tables $\to$ $\sim$16.8\,KB free code buffer}};
+  \node[box, fill=RuleGray!25, minimum height=0.6cm] (zp) at (0,-0.28) {\textbf{0000H -- 00FFH}: CP/M Page Zero (\code{0000H} WBOOT, \code{0005H} BDOS, \code{005CH} FCB, \code{0080H} Tail)};
+\end{tikzpicture}
+\caption{TESLA PMD 85-3 / MIKROS 2.2 memory map under GRAFBAS 1.0.}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{l r r >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Binary} & \textbf{Size} & \textbf{End Addr} & \textbf{Available TPA Free RAM} \\
+\midrule
+\code{GBASIC.COM} & 31,630\,B & \code{7C8EH} & $\sim$8.1\,KB at \code{A000H} TPA ($\sim$11.1\,KB at \code{AC00H} MIKROS) \\
+\code{GRT.BIN}    & 17,032\,B & \code{4388H} & Linked into every compiled \code{.COM} ($\sim$22.5--25.5\,KB free for code+data) \\
+\code{GBASC.COM}  & 16,458\,B & \code{414AH} & Streams \code{GRT.BIN} from disk $\to$ $\sim$16.8\,KB free compiled code buffer \\
+\bottomrule
+\end{tabularx}
+\caption{GRAFBAS 1.0 binary footprints and TPA memory budgets.}
+\end{table}
+
+% ----------------------------------------------------------------------------
+\section{Dynamic Memory, String Pool \& Garbage Collection}
+% ----------------------------------------------------------------------------
+
+In both \code{GBASIC.COM} and compiled \code{.COM} executables, dynamic memory grows inward from both ends of the free TPA gap:
+\begin{itemize}
+  \item \textbf{Upward from binary end:} Tokenized program text (interpreter only), scalar variables, and 1D/2D arrays. The upper boundary of variables/arrays is stored in \code{STR\_LIMIT}.
+  \item \textbf{Downward from \code{STR\_TOP}:} String character data allocated by concatenation (\code{+}), \kw{CHR\$}, \kw{STR\$}, \kw{INPUT\$}, \kw{MKI\$}, \kw{MKS\$}, etc. The current allocation pointer is \code{STR\_PTR}.
+\end{itemize}
+
+\subsection{Automatic Mark-Compact String Garbage Collector (\code{RT\_STR\_GC})}
+Whenever a string allocation would push \code{STR\_PTR} below \code{STR\_LIMIT}---or whenever the program evaluates \kw{FRE("")}---GRAFBAS automatically invokes \code{RT\_STR\_GC}:
+\begin{enumerate}
+  \item Enumerates every live string descriptor across all scalar string variables and all 1D/2D string arrays (in compiled \code{.COM} files, via the compiler-emitted \code{RT\_HDR\_STR\_TBL} root table).
+  \item Filters strictly to pool-resident strings (\code{STR\_LIMIT <= ptr < STR\_TOP}) whose \code{FIELD} flag bit (\code{01H}) is clear. String literals in program/code space and random-access \kw{FIELD} buffer strings are untouched.
+  \item Repeatedly selects the highest-address unmoved live string and compacts it upward to the top of the string pool using an overlap-safe high-to-low byte copy, updating its descriptor and any aliased substring slices (\kw{LEFT\$}, \kw{MID\$}, \kw{RIGHT\$}) pointing into the same range.
+  \item Requires \textbf{zero extra scratch RAM} (safe to trigger even when 0 bytes remain free!).
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+\section{PMD 85-3 Hardware I/O Ports Reference}
+% ----------------------------------------------------------------------------
+
+Programs can access TESLA PMD 85-3 hardware directly via \kw{INP(\argp{port})}, \kw{OUT \argp{port}, \argp{val}}, and \kw{WAIT}:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{l l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Port (Hex / Dec)} & \textbf{Chip} & \textbf{Function on TESLA PMD 85-3} \\
+\midrule
+\code{0F4H} (244) & MHB8255A & System PPI Port A: Keyboard column select (bits 0..3) \\
+\code{0F5H} (245) & MHB8255A & System PPI Port B: Keyboard row sense + \code{SHIFT} (bit 5), \code{STOP} (bit 6) \\
+\code{0F6H} (246) & MHB8255A & System PPI Port C: \code{PC0}=1\,kHz spk, \code{PC1}=4\,kHz spk, \code{PC2}=direct spk / yellow LED (key-beep mute), \code{PC3}=red LED, \code{PC4}=ROM/AllRAM \\
+\code{0F7H} (247) & MHB8255A & System PPI Control / BSR (\code{04H}/\code{05H}=\code{PC2}, \code{08H}/\code{09H}=\code{PC4}) \\
+\code{5CH} (92) & MHB8253 & Timer 0 (user counter, exposed on K2 connector) \\
+\code{5DH} (93) & MHB8253 & Timer 1 (USART baud clock, 2\,MHz input, initialized to 1200\,Hz) \\
+\code{5EH} (94) & MHB8253 & \textbf{Timer 2 (Real-Time Clock): 1\,Hz (1\,s period) hardware countdown!} \\
+\code{5FH} (95) & MHB8253 & Timer Control Word register \\
+\code{1EH}--\code{1FH} (30--31) & MHB8251A & Serial USART data (\code{1EH}) and control/status (\code{1FH}) \\
+\bottomrule
+\end{tabularx}
+\caption{TESLA PMD 85-3 hardware I/O ports accessible via \kw{INP}/\kw{OUT}.}
+\end{table}
+
+\begin{notebox}[Measuring Real Elapsed Seconds on PMD 85-3 with MHB8253 Timer 2]
+Because MHB8253 Timer 2 (\code{\&H5E}/\code{\&H5F}) is clocked at exactly \textbf{1\,Hz}, any GRAFBAS program can measure wall-clock elapsed seconds (up to 254\,s) with just two lines of BASIC:
+\begin{lstlisting}
+10 OUT &H5F, &H94 : OUT &H5E, 255   ' Timer 2, LSB-only, Mode 2, load 255
+20 REM ... code to benchmark ...
+30 PRINT "ELAPSED:"; 255 - INP(&H5E); "SEC"
+\end{lstlisting}
+For intervals longer than 254\,s, use 16-bit Mode 2 (\code{OUT \&H5F, \&HB4 : OUT \&H5E, 255 : OUT \&H5E, 255}) and latch before reading (\code{OUT \&H5F, \&H80 : T = 65535! - INP(\&H5E) - 256! * INP(\&H5E)}).
+\end{notebox}
+
+\begin{warnbox}[CP/M 2.2 / MIKROS 2.2 Filenames and Underscores (\code{\_})]
+Both \code{GBASIC.COM} and \code{GBASC.COM} parse raw command tails from \code{0080H}, so they can open source files whose names contain underscores. However, the standard CP/M 2.2 / MIKROS 2.2 CCP treats underscore (\code{5FH}) as a command delimiter and cannot launch or \code{ERA} any \code{.COM} file containing \code{\_}. Always use standard 8.3 alphanumeric filenames without underscores (such as \code{DEMOGFX.BAS} and \code{DONKEY.BAS}) for compiled programs.
+\end{warnbox}

@@ -79,6 +79,7 @@ class PMD85Simulator:
         self.open_files = {}  # fcb_key -> dict(path, mode, data, pos, dirty)
         self.search_results = []
         self.search_idx = 0
+        self.mikros_cur_active = False
 
         self._init_cpm_page0()
 
@@ -313,6 +314,22 @@ class PMD85Simulator:
                 return False
         return True
 
+    def _con_out_byte(self, ch: int):
+        # MIKROS 2.2 / PMD 85-3 Monitor console behavior:
+        # 1FH (CLS) clears all 256x48 visible VRAM bytes (preserving xx30H..xx3FH)
+        # and draws MIKROS's 1-scanline underline cursor (3FH) at col 0, y=9 (C240H).
+        # The next CONOUT byte XOR-erases that cursor before printing.
+        if ch == 0x1F:
+            for y in range(256):
+                row = 0xC000 + (y << 6)
+                self.ram[row:row + 48] = bytes(48)
+            self.ram[0xC240] = 0x3F
+            self.mikros_cur_active = True
+        elif self.mikros_cur_active:
+            self.ram[0xC240] ^= 0x3F
+            self.mikros_cur_active = False
+        self.stdout_buf.append(ch)
+
     def _bdos_call(self):
         fn = self.c
         de = (self.d << 8) | self.e
@@ -329,7 +346,7 @@ class PMD85Simulator:
             self.l = ch
             self.stdout_buf.append(ch)
         elif fn == 2:  # Console Output
-            self.stdout_buf.append(self.e & 0xFF)
+            self._con_out_byte(self.e & 0xFF)
             self.a = 0
         elif fn == 5:  # List (Printer) Output
             self.lpt_buf.append(self.e & 0xFF)
@@ -348,7 +365,7 @@ class PMD85Simulator:
                 self.a = st
                 self.l = st
             else:
-                self.stdout_buf.append(self.e & 0xFF)
+                self._con_out_byte(self.e & 0xFF)
                 self.a = 0
         elif fn == 9:  # Print String ($-terminated)
             p = de
@@ -356,7 +373,7 @@ class PMD85Simulator:
                 ch = self.r8(p)
                 if ch == ord('$'):
                     break
-                self.stdout_buf.append(ch)
+                self._con_out_byte(ch)
                 p = (p + 1) & 0xFFFF
             self.a = 0
         elif fn == 10:  # Read Console Buffer

@@ -1,0 +1,155 @@
+% ============================================================================
+\chapter{Interactive Environment (\code{GBASIC.COM})}
+% ============================================================================
+
+\section{Launching \& Using the REPL}
+Start GRAFBAS from the MIKROS 2.2 command prompt:
+\begin{lstlisting}
+A>GBASIC                    ' Start interactive session
+GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)
+8160 Bytes free
+Ok
+
+A>GBASIC DEMOGFX.BAS        ' Auto-load and run DEMOGFX.BAS immediately
+A>GBASIC C:DONKEY           ' Default extension .BAS is added automatically
+\end{lstlisting}
+
+At the \code{Ok} prompt, \code{GBASIC.COM} operates in two modes:
+\begin{itemize}
+  \item \textbf{Direct Mode (no leading line number):} Executes statements immediately (e.g., \code{PRINT SQR(2)}, \code{CLS}, \code{FILES "*.BAS"}, \code{KEYBEEP OFF}).
+  \item \textbf{Deferred Mode (leading line number \code{0..65529}):} Tokenizes the line into compact 1- and 2-byte tokens and inserts or replaces it in program memory in ascending line-number order. Entering a bare line number (e.g., \code{120}) deletes that line.
+\end{itemize}
+
+\subsection{Current Line Pointer (\code{.}) \& Breaking Execution}
+GRAFBAS maintains a \textbf{current line pointer} denoted by a period (\code{.}) in \kw{LIST}, \kw{LLIST}, \kw{DELETE}, \kw{EDIT}, and \kw{AUTO}. It tracks the most recently entered, edited, listed, or errored program line.
+
+Pressing \textbf{Ctrl-C} during a running program interrupts execution with \code{Break in \argp{line}} and returns to \code{Ok} without clearing variables, allowing you to inspect variables (\code{PRINT X, I\%}) and resume via \kw{CONT}.
+
+% ----------------------------------------------------------------------------
+\section{Direct-Mode Commands Reference}
+% ----------------------------------------------------------------------------
+
+\refentry{AUTO}{AUTO [\argp{start} | .] [, \argp{increment}]}
+Generates consecutive line numbers automatically for rapid program entry. Defaults are \code{10} for \argp{start} and \code{10} for \argp{increment}. If a generated line number already exists in memory, \code{GBASIC} displays an asterisk (\code{*}) after the number; pressing \textbf{Return} immediately preserves the existing line untouched. Press \textbf{Ctrl-C} to exit \kw{AUTO} mode back to \code{Ok}.
+\begin{lstlisting}
+Ok
+AUTO 100, 20
+100 CLS
+120*              ' Existing line 120 preserved by pressing Return
+140 END
+160 ^C
+Ok
+\end{lstlisting}
+
+\refentry{CONT}{CONT}
+Resumes program execution after a \kw{STOP} statement or a \textbf{Ctrl-C} break, preserving all variables, arrays, and \kw{FOR}/\kw{GOSUB} stacks. If you modify any program line while paused, \kw{CONT} reports \code{?CN Error} (Can't continue).
+
+\refentry{DELETE}{DELETE [\argp{start} | .] [- [\argp{end} | .]]}
+Deletes a single program line or an inclusive range of lines. Variables are cleared after deletion.
+\begin{lstlisting}
+DELETE 40         ' Delete line 40 only
+DELETE 40-100     ' Delete lines 40 through 100 inclusive
+DELETE -40        ' Delete from beginning of program through line 40
+DELETE 100-       ' Delete from line 100 to end of program
+DELETE .          ' Delete current line
+\end{lstlisting}
+
+\refentry{EDIT}{EDIT \{\argp{line} | .\}}
+Opens the Microsoft BASIC-80 single-line character editor on \argp{line} (or current line \code{.}). See Section~\ref{sec:edit_guide} for all 14 subcommands and a worked session.
+
+\refentry{FILES}{FILES ["\argp{mask}"]}
+Lists CP/M 2.2 directory entries matching \argp{mask} (defaults to \code{"*.*"}). Supports standard CP/M wildcards \code{*} and \code{?} and drive prefixes (e.g., \code{FILES "C:*.BAS"}).
+
+\refentry{KILL}{KILL "\argp{filename}"}
+Erases a file from CP/M disk via BDOS 19. In \code{GBASIC.COM}, if no extension is given, \code{.BAS} is assumed; in compiled \code{GBASC.COM} programs, include the full filename and extension (e.g., \code{KILL "SCORES.DAT"}). Raises \code{?FN Error} (53) if the file does not exist.
+
+\refentry{LIST / LLIST}{LIST [\argp{start} | .] [- [\argp{end} | .]] \quad / \quad LLIST [...]}
+Detokenizes and displays program lines on the console (\kw{LIST}) or sends them to the CP/M line printer via BDOS 5 (\kw{LLIST}). Updates the current line pointer (\code{.}) to the last line printed.
+\begin{lstlisting}
+LIST              ' Entire program
+LIST 100          ' Line 100 only
+LIST 10-80        ' Lines 10 through 80
+LIST -50          ' Start of program through line 50
+LIST 200-         ' Line 200 through end
+LLIST 10-100      ' Print lines 10..100 to CP/M LPT:
+\end{lstlisting}
+
+\refentry{LOAD}{LOAD "\argp{filename}" [, R]}
+Loads a plain ASCII \code{.BAS} program from CP/M disk (default extension \code{.BAS}). Without \code{, R}, \kw{LOAD} closes all open data files, clears existing program/variables, and returns to \code{Ok}. With \code{, R}, \kw{LOAD} immediately runs the loaded program while keeping open data files intact (useful for chaining large programs).
+
+\refentry{MERGE}{MERGE "\argp{filename}"}
+Reads ASCII program lines from disk and merges them into the program currently in memory \emph{without} erasing existing lines. If an incoming line number matches an existing line, the incoming line replaces it. Ideal for combining reusable subroutine libraries (e.g., lines \code{9000--9999}).
+
+\refentry{NAME ... AS}{NAME "\argp{oldfile}" AS "\argp{newfile}"}
+Renames an existing CP/M file via BDOS 23. Both names must be on the same drive. Raises \code{?FN Error} (53) if \argp{oldfile} is missing or \code{?AO Error} (55) if \argp{newfile} already exists.
+
+\refentry{NEW}{NEW}
+Closes all open disk data files, erases the current program, clears all variables and arrays, resets \kw{OPTION BASE 0}, \kw{TROFF}, \kw{DEF FN}, and \kw{DEF USR} vectors, and returns to \code{Ok}.
+
+\refentry{RENUM}{RENUM [\argp{newstart}] [, [\argp{oldstart}] [, \argp{increment}]]}
+Two-phase program renumberer. Defaults are \code{10, 0, 10}.
+\begin{itemize}
+  \item \textbf{Phase 1:} Assigns new line numbers starting at \argp{newstart} (step \argp{increment}) to all lines $\ge$ \argp{oldstart}, validating monotonic order and the 65529 ceiling.
+  \item \textbf{Phase 2:} Scans every statement and automatically rewrites all line-number references in \kw{GOTO}, \kw{GOSUB}, \kw{THEN}, \kw{ELSE}, \kw{ON ... GOTO/GOSUB}, \kw{RESTORE}, \kw{RESUME}, \kw{ON ERROR GOTO}, and \kw{ERL = \argp{line}}. If a referenced target does not exist, \kw{RENUM} prints \code{Undefined line \argp{n} in \argp{m}} and leaves that target untouched.
+\end{itemize}
+\begin{lstlisting}
+RENUM                 ' Renumber entire program: 10, 20, 30, ...
+RENUM 1000, 500, 10   ' Renumber lines >= 500 starting at 1000 step 10
+\end{lstlisting}
+
+\refentry{RESET}{RESET}
+Flushes and closes all open BASIC data files (\code{\#1}--\code{\#3}) and calls CP/M BDOS 13 (Reset Disk System). Always execute \kw{RESET} before physically swapping floppy disks on PMD 32.
+
+\refentry{RUN}{RUN [\argp{line}] \quad \textbar\ \quad RUN "\argp{filename}" [, R]}
+Starts program execution. \code{RUN} clears all variables/arrays, closes open data files, resets \kw{DATA} pointer, and begins at the first line (or \argp{line}). \code{RUN "\argp{file}"} loads and runs an ASCII program from disk; adding \code{, R} preserves open disk data files across program chaining.
+
+\refentry{SAVE}{SAVE "\argp{filename}" [, A]}
+Detokenizes and writes the current program to CP/M disk as plain CR/LF ASCII text padded to a 128-byte sector boundary with \code{1AH} (Ctrl-Z), ready for editing or compilation by \code{GBASC.COM}. The optional \code{, A} switch is accepted for MBASIC-80 compatibility (GRAFBAS always saves portable ASCII).
+
+\refentry{SYSTEM}{SYSTEM}
+Closes all open data files, restores any hidden MIKROS console cursor, and performs a CP/M warm boot (\code{JMP 0000H}) back to MIKROS 2.2.
+
+% ----------------------------------------------------------------------------
+\section{Single-Line Editor (\kw{EDIT}) Walkthrough}
+\label{sec:edit_guide}
+% ----------------------------------------------------------------------------
+
+GRAFBAS implements all 14 Microsoft BASIC-80 \kw{EDIT} subcommands. Commands that accept a repeat count \argp{i} (default 1) take an optional decimal number typed immediately before the command key (no Return required).
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l >{\raggedright\arraybackslash}X}
+\toprule
+\normalfont\textbf{Subcommand} & \textbf{Action} \\
+\midrule
+{[}\argp{i}{]}Space & Advance cursor right \argp{i} characters, echoing each character passed. \\
+{[}\argp{i}{]}BS / DEL & Move cursor left \argp{i} characters (non-destructive). \\
+I\argp{text}<ESC|CR> & Enter Insert mode at cursor. \textbf{ESC} returns to Edit command mode; \textbf{CR} saves and exits. \\
+X\argp{text}<ESC|CR> & Print to end of line and enter Insert mode to append text. \\
+{[}\argp{i}{]}D & Delete \argp{i} characters at cursor (deleted characters echoed between \code{\textbackslash...\textbackslash}). \\
+H\argp{text}<ESC|CR> & Hack: delete from cursor to end of line and immediately enter Insert mode. \\
+{[}\argp{i}{]}S\argp{ch} & Search forward to the \argp{i}-th occurrence of character \argp{ch} (leaves cursor before \argp{ch}). \\
+{[}\argp{i}{]}K\argp{ch} & Kill (delete) forward up to the \argp{i}-th occurrence of character \argp{ch}. \\
+{[}\argp{i}{]}C\argp{chars} & Change (overwrite) the next \argp{i} characters in-place. \\
+L & List remainder of line, then restart editing at column 0 of the modified line. \\
+A & Abort edits: discard all changes, restore original line, and restart at column 0. \\
+E & Save changes and exit \kw{EDIT} quietly (without printing remainder of line). \\
+Q & Quit \kw{EDIT} immediately without saving changes. \\
+<CR> & Print remainder of line, save changes, and return to \code{Ok}. \\
+\bottomrule
+\end{tabularx}
+\caption{Complete MBASIC-80 \kw{EDIT} subcommand reference.}
+\end{table}
+
+\subsection*{Example \kw{EDIT} Session}
+Suppose line \code{50} is \code{50 PRINT "HELO WRLD"} and you want to fix both typos:
+\begin{lstlisting}
+Ok
+EDIT 50
+50              ' Press S then O -> jumps to 'O':  50 PRINT "HEL
+                ' Press I then L then ESC -> inserts 'L': 50 PRINT "HELL
+                ' Press S then R -> jumps to 'R':  50 PRINT "HELLO W
+                ' Press I then O then CR -> inserts 'O' and saves!
+50 PRINT "HELLO WORLD"
+Ok
+\end{lstlisting}

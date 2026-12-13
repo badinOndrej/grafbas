@@ -12,12 +12,35 @@ RT_CON_WIDTH:   DB 48           ; Console line width (15..255; default 48 for PM
 RT_LPT_COL:     DB 0            ; Current printer column (0..255)
 RT_LPT_WIDTH:   DB 132          ; Printer line width (15..255; default 132; 255=inf)
 RT_NULL_CNT:    DB 0            ; NULL padding count after CRLF (MBASIC NULL n)
+RT_CUR_ADDR:    DW 0            ; Hidden MIKROS underline cursor VRAM address
+RT_CUR_VAL:     DB 0            ; Hidden MIKROS cursor byte (0 = not hidden)
 
 ; Shared MBASIC-80 runtime flags & vectors
 RT_OPT_BASE:    DB 0            ; OPTION BASE 0 or 1
 RT_TRACE_ON:    DB 0            ; TRON / TROFF flag
 RT_USR_TBL:     DS 20           ; DEF USR0..USR9 addresses (10 x 2 bytes)
 RT_CALL_ARGS:   DS 24           ; CALL parameter pointer block (for >3 args, Appendix C.4)
+
+; ----------------------------------------------------------------------------
+; RT_RESTORE_CUR: If RT_GCLS hid MIKROS's underline cursor, XOR it back into
+; VRAM right before the next BDOS console call / exit so MIKROS's cursor-erase
+; cleanly cancels it without leaving a ghost underline. Preserves all regs.
+; ----------------------------------------------------------------------------
+RT_RESTORE_CUR:
+    PUSH PSW
+    LDA RT_CUR_VAL
+    ORA A
+    JZ .RC_DONE
+    PUSH H
+    LHLD RT_CUR_ADDR
+    XRA M
+    MOV M, A
+    XRA A
+    STA RT_CUR_VAL
+    POP H
+.RC_DONE:
+    POP PSW
+    RET
 
 ; ----------------------------------------------------------------------------
 ; RT_PUTCH: Output character in A to active device (Console or LPT via BDOS 5)
@@ -92,6 +115,7 @@ RT_PUTCH:
     LDA RT_CON_MODE
     ORA A
     JNZ .CON_VRAM
+    CALL RT_RESTORE_CUR
     MVI C, BDOS_CONOUT
     JMP CPM_BDOS
 .CON_VRAM:
@@ -345,6 +369,7 @@ RT_PUTS_LEN:
 ; ----------------------------------------------------------------------------
 RT_READLINE:
     PUSH H
+    CALL RT_RESTORE_CUR
     MVI A, 126
     STA RT_INBUF
     LXI D, RT_INBUF

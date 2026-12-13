@@ -662,6 +662,26 @@ SYSTEM
         # Edge-clipped PUT at (284, 253) drew visible pixels without crashing
         self.assertEqual(sim.get_pixel(287, 255)[0], True)
 
+    def test_keybeep_toggle_and_sound_preserve(self):
+        prog = (
+            '10 PRINT "I="; INP(&HF6) AND 4\n'
+            '20 KEYBEEP OFF : PRINT "O="; INP(&HF6) AND 4\n'
+            '30 SOUND 880, 2 : PRINT "S="; INP(&HF6) AND 4\n'
+            '40 KEYBEEP : PRINT "T1="; INP(&HF6) AND 4\n'
+            '50 KEYBEEP : PRINT "T2="; INP(&HF6) AND 4\n'
+            '60 KEYBEEP ON : PRINT "N="; INP(&HF6) AND 4\n'
+            '70 F%=0 : KEYBEEP F% : PRINT "E0="; INP(&HF6) AND 4\n'
+            '80 F%=-1 : KEYBEEP F% : PRINT "E1="; INP(&HF6) AND 4\n'
+            '90 PRINT "R="; INP(&HF6) AND 16\n'
+            'RUN\n'
+            'SYSTEM\n'
+        )
+        sim = run_gbasic(prog)
+        out = sim.get_stdout()
+        self.assertNotIn("Error", out)
+        for exp in ["I= 0", "O= 4", "S= 4", "T1= 0", "T2= 4", "N= 0", "E0= 4", "E1= 0", "R= 16"]:
+            self.assertIn(exp, out)
+
 
 if __name__ == "__main__":
     unittest.main()

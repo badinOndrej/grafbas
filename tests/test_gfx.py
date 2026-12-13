@@ -64,11 +64,20 @@ class TestVramGfx(unittest.TestCase):
             CALL RT_GCLS
         """)
         self.assertEqual(sim.ram[0xC000], 0)
+        self.assertEqual(sim.ram[0xC240], 0)  # MIKROS underline cursor must be hidden after CLS
         self.assertEqual(sim.ram[0xFFEF], 0)
         # Hidden Monitor/MIKROS bytes must NOT be touched!
         self.assertEqual(sim.ram[0xC03A], 0x42)
         self.assertEqual(sim.ram[0xC170], 0x77)
         self.assertEqual(sim.ram[0xFFF5], 0x99)
+
+        # Verify RT_PUTCH restores & cleanly cancels MIKROS cursor (zero ghost underline!)
+        sim2 = run_gfx_asm("""
+            CALL RT_GCLS
+            MVI A, 'A'
+            CALL RT_PUTCH
+        """)
+        self.assertEqual(sim2.ram[0xC240], 0)
 
     def test_pset_point_xor_lower_half_allram(self):
         sim = run_gfx_asm("""
@@ -235,6 +244,107 @@ class TestVramGfx(unittest.TestCase):
             self.assertTrue(sim.get_pixel(24 + dx, 182)[0])
         # Save visual inspection PNG in build/
         sim.save_vram_png(os.path.join(ROOT, "build", "test_gfx.png"), scale=2)
+
+    def test_turbo_line_all_octants_and_xor(self):
+        # Verify Major-X up/down, Major-Y up/down, vertical, X1>X2 swap,
+        # Y=128 AllRAM crossing, and exact forward/backward XOR cancellation.
+        sim = run_gfx_asm("""
+            CALL RT_GCLS
+            ; Color 2, SET mode: draw 4 octant spokes from (100, 128)
+            MVI A, 2
+            MVI B, 0
+            CALL RT_GCOLOR
+            ; Major-X down-right: (100,128) -> (180,150)
+            LXI H, 100
+            SHLD GFX_X1
+            LXI H, 128
+            SHLD GFX_Y1
+            LXI H, 180
+            SHLD GFX_X2
+            LXI H, 150
+            SHLD GFX_Y2
+            CALL RT_GLINE
+            ; Major-Y up-left (triggers swap): (100,128) -> (70,40)
+            LXI H, 100
+            SHLD GFX_X1
+            LXI H, 128
+            SHLD GFX_Y1
+            LXI H, 70
+            SHLD GFX_X2
+            LXI H, 40
+            SHLD GFX_Y2
+            CALL RT_GLINE
+            ; Pure vertical crossing Y=128: (287,100) -> (287,160)
+            LXI H, 287
+            SHLD GFX_X1
+            SHLD GFX_X2
+            LXI H, 100
+            SHLD GFX_Y1
+            LXI H, 160
+            SHLD GFX_Y2
+            CALL RT_GLINE
+            ; XOR mode: forward then backward diagonal must erase completely
+            MVI A, 0
+            MVI B, 1
+            CALL RT_GCOLOR
+            LXI H, 5
+            SHLD GFX_X1
+            LXI H, 200
+            SHLD GFX_Y1
+            LXI H, 45
+            SHLD GFX_X2
+            LXI H, 250
+            SHLD GFX_Y2
+            CALL RT_GLINE
+            LXI H, 45
+            SHLD GFX_X1
+            LXI H, 250
+            SHLD GFX_Y1
+            LXI H, 5
+            SHLD GFX_X2
+            LXI H, 200
+            SHLD GFX_Y2
+            CALL RT_GLINE
+        """)
+        # Endpoints of spokes must be lit with color 2
+        self.assertEqual(sim.get_pixel(100, 128), (True, 2))
+        self.assertEqual(sim.get_pixel(180, 150), (True, 2))
+        self.assertEqual(sim.get_pixel(70, 40), (True, 2))
+        # Vertical line at right edge X=287 across Y=100..160
+        for y in (100, 127, 128, 160):
+            self.assertEqual(sim.get_pixel(287, y), (True, 2))
+        # XOR forward+backward diagonal must leave (5,200) and (45,250) dark
+        self.assertFalse(sim.get_pixel(5, 200)[0])
+        self.assertFalse(sim.get_pixel(45, 250)[0])
+
+    def test_byte_accelerated_paint_donut_and_edges(self):
+        # Concave donut crossing Y=128 AllRAM boundary: outer r=50, inner r=20
+        sim = run_gfx_asm("""
+            CALL RT_GCLS
+            MVI A, 1
+            MVI B, 0
+            CALL RT_GCOLOR
+            LXI H, 144
+            SHLD GFX_X1
+            LXI H, 128
+            SHLD GFX_Y1
+            LXI H, 50
+            SHLD GFX_R
+            CALL RT_GCIRCLE
+            LXI H, 20
+            SHLD GFX_R
+            CALL RT_GCIRCLE
+            ; Seed inside ring at (144, 95)
+            LXI H, 144
+            SHLD GFX_X1
+            LXI H, 95
+            SHLD GFX_Y1
+            CALL RT_GPAINT
+        """)
+        for pt in [(144, 95), (144, 160), (110, 128), (178, 128)]:
+            self.assertEqual(sim.get_pixel(*pt), (True, 1))
+        self.assertFalse(sim.get_pixel(144, 128)[0])   # Inner hole dark
+        self.assertFalse(sim.get_pixel(10, 10)[0])     # Outside dark
 
 
 if __name__ == "__main__":

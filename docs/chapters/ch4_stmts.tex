@@ -1,0 +1,300 @@
+% ============================================================================
+\chapter{Complete Statements Reference (A--Z)}
+% ============================================================================
+
+Every executable statement supported by GRAFBAS is documented below in alphabetical order. Unless explicitly marked \emph{Interpreter-only}, every statement works identically in both \code{GBASIC.COM} and natively compiled \code{GBASC.COM} executables.
+
+% --- B ---
+\refentry{BEEP}{BEEP}
+Emits a short 880\,Hz audible tone on the TESLA PMD 85-3 speaker (equivalent to \code{SOUND 880, 4}). Uses 8255 PPI BSR bit \code{PC2} without affecting \code{PC4} (AllRAM), and preserves any active \kw{KEYBEEP OFF} mute state after the tone finishes.
+
+\refentry{BPLOT}{BPLOT \argp{col}, \argp{y}, \argp{data\$} [, \argp{width\_cols}]}
+High-speed native 6-pixel cell blitter for PMD 85-3 VideoRAM. Writes raw bytes from \argp{data\$} directly into VideoRAM starting at byte column \argp{col} (\code{0..47}) and scanline \argp{y} (\code{0..255}). Each byte encodes 6 horizontal pixels in bits \code{0..5} (bit \code{0} = leftmost pixel) and a 2-bit color attribute in bits \code{6..7} (\code{00H}, \code{40H}, \code{80H}, \code{C0H}).
+\reftag{Remarks} If \argp{width\_cols} is omitted or \code{1}, successive bytes advance downward by 1 scanline per byte (ideal for 6-pixel-wide vertical sprites or road markings). If \argp{width\_cols} $> 1$, rows wrap every \argp{width\_cols} columns. Coordinates outside \code{col 0..47} or \code{y 0..255} are safely clipped without touching hidden scratchpad bytes (\code{xx30H..xx3FH}).
+\begin{lstlisting}
+10 S$ = CHR$(12) + CHR$(30) + CHR$(63) + CHR$(30) + CHR$(12)
+20 BPLOT 20, 100, S$          ' Draw 6x5 diamond at col 20, y=100..104
+\end{lstlisting}
+
+% --- C ---
+\refentry{CALL}{CALL \argp{addr\_var} [(\argp{arg1}, \argp{arg2}, ...)]}
+Invokes an Intel 8080 machine-code subroutine at the 16-bit address stored in scalar numeric variable \argp{addr\_var}, using the \textbf{Microsoft BASIC-80 Appendix C.4} register convention. Up to 12 variable/array-element arguments may be passed by address: \code{HL} receives the pointer to \argp{arg1}, \code{DE} to \argp{arg2}, and \code{BC} to \argp{arg3} (or for $>3$ arguments, \code{BC} points to a 2-byte-per-entry table of addresses for arguments \code{3..n}).
+\reftag{Remarks} For calling PMD 85-3 Monitor routines (such as \code{INPOL} at \code{\&HECD0}), store the address in an integer variable (\code{M\% = \&HECD0}) to avoid float-to-int overflow above 32767. See Chapter~\ref{ch:compiler} for complete 8080 assembly examples.
+
+\refentry{CIRCLE}{CIRCLE (\argp{cx}, \argp{cy}), \argp{radius} [, \argp{color}]}
+Draws a circle centered at \code{(\argp{cx}, \argp{cy})} with radius \argp{radius} using an 8-octant midpoint integer algorithm. Respects active \kw{WINDOW} scaling, active \kw{COLOR} drawing mode (\code{SET}/\code{XOR}/\code{RESET}), and safely crosses the $Y = 128$ AllRAM boundary. Optional \argp{color} (\code{0..3}) overrides the active color for this call only.
+\begin{lstlisting}
+10 CLS : CIRCLE (144, 128), 60, 1 : CIRCLE (144, 128), 30, 2
+\end{lstlisting}
+
+\refentry{CLEAR}{CLEAR}
+Zeros all scalar numeric variables, empties all string variables, frees all dimensioned arrays, resets the string pool to full capacity, and clears \kw{FOR}/\kw{GOSUB}/\kw{WHILE} control stacks. Does not erase the program in memory.
+
+\refentry{CLOSE}{CLOSE [[\#]\argp{filenum} [, [\#]\argp{filenum} ...]]}
+Flushes and closes one or more open CP/M disk data files (\code{1..3}). With no arguments, closes \emph{all} currently open files. For sequential output (\code{"O"}) files, \kw{CLOSE} pads the final partial 128-byte CP/M sector with \code{1AH} (Ctrl-Z), writes it via BDOS 21, and closes the directory extent via BDOS 16.
+
+\refentry{CLS}{CLS}
+Clears all 256 visible scanlines ($288 \times 256$ pixels) without touching Monitor/MIKROS hidden scratchpad bytes (\code{xx30H..xx3FH}). Delegates clearing to MIKROS 2.2 via BDOS 9 (\code{01H 1AH 1FH \$}), which homes the BIOS cursor cleanly, then hides MIKROS's top-left underline cursor until the next BDOS console write so graphics screens remain completely spotless. Also resets GRAFBAS text (\code{RT\_CON\_COL}/\code{ROW}) and graphics (\code{GFX\_LAST\_X}/\code{Y}) cursors to \code{(0, 0)}.
+
+\refentry{COLOR}{COLOR \argp{fg} [, \argp{mode}]}
+Sets the active foreground hardware color attribute \argp{fg} (\code{0..3}) and optional drawing mode \argp{mode}:
+\begin{itemize}
+  \item \code{mode = 0} (default): \textbf{SET} --- ORs drawn pixels into VideoRAM and sets the cell's 2-bit color attribute.
+  \item \code{mode = 1}: \textbf{XOR} --- Exclusive-ORs drawn pixels (drawing twice restores the original pixels cleanly).
+  \item \code{mode = 2}: \textbf{RESET} --- Clears (erases) pixels while preserving existing color attributes.
+\end{itemize}
+\begin{lstlisting}
+10 COLOR 2, 0 : LINE (10, 10)-(100, 50)   ' Red SET line
+20 COLOR 0, 1 : CIRCLE (144, 128), 40     ' White XOR circle
+\end{lstlisting}
+
+% --- D ---
+\refentry{DATA}{DATA \argp{const1} [, \argp{const2} ...]}
+Stores numeric or string constants inside the program to be read sequentially by \kw{READ}. Unquoted string items strip leading/trailing spaces; strings containing commas, colons, or significant spaces must be enclosed in double quotes. \kw{DATA} statements are non-executable and may appear anywhere in the program.
+
+\refentry{DEF FN \textnormal{\small(Interpreter-only)}}{DEF FN\argp{name}(\argp{param}) = \argp{expression}}
+Defines a single-line user function (up to 8 active definitions in \code{GBASIC.COM}). \argp{name} is a single letter (with optional type suffix \code{\%}, \code{!}, \code{\$}); \argp{param} is a dummy parameter variable whose value is saved and restored across the call.
+\begin{lstlisting}
+10 DEF FNC(F) = (F - 32) * 5 / 9
+20 PRINT "72F ="; FNC(72); "C"
+\end{lstlisting}
+
+\refentry{DEFINT / DEFSNG / DEFSTR}{DEFINT \argp{range} [, ...] \quad / \quad DEFSNG ... \quad / \quad DEFSTR ...}
+Sets the default data type for untyped variables whose names start with letters in \argp{range} (single letters like \code{A} or ranges like \code{I-N}). Explicit type suffixes (\code{\%}, \code{!}, \code{\$}) always override \kw{DEF*} declarations. In \code{GBASC.COM}, place \kw{DEF*} statements at the top of the program before variables are referenced.
+\begin{lstlisting}
+10 DEFINT I-N : DEFSTR S : DEFSNG A-H, O-R, T-Z
+\end{lstlisting}
+
+\refentry{DEF USR}{DEF USR[\code{0..9}] = \argp{address}}
+Registers the 16-bit entry address of an Intel 8080 machine-code function for slot \code{0..9} (default \code{0}), invoked via \kw{USR[\code{0..9}](\argp{arg})}. Use hex literals (\code{\&H9000}) for addresses above 32767. Calling an undefined \kw{USR} slot raises \code{?FC Error} (5).
+
+\refentry{DIM}{DIM \argp{var}(\argp{d1} [, \argp{d2}]) [, ...]}
+Allocates 1D or 2D arrays of integers (\code{\%}), floats (\code{!}), or strings (\code{\$}). Lower bound is \code{0} (or \code{1} if \kw{OPTION BASE 1} is active). Dimensioning an already-allocated array raises \code{?DD Error} (10); out-of-range subscripts raise \code{?BS Error} (9).
+\begin{lstlisting}
+10 OPTION BASE 1 : DIM SCORE%(50), GRID(10, 10), NM$(20)
+\end{lstlisting}
+
+% --- E ---
+\refentry{END}{END}
+Terminates program execution cleanly, flushes and closes all open disk data files (\code{\#1}--\code{\#3}), and returns to \code{Ok} (in \code{GBASIC.COM}) or restores any hidden MIKROS cursor and warm-boots to MIKROS 2.2 (in compiled \code{.COM} programs).
+
+\refentry{ERASE \textnormal{\small(Interpreter-only)}}{ERASE \argp{arr1} [, \argp{arr2} ...]}
+Deallocates one or more arrays in \code{GBASIC.COM}, freeing their memory and allowing them to be re-dimensioned with \kw{DIM}.
+
+\refentry{ERROR}{ERROR \argp{code}}
+Simulates runtime error number \argp{code} (\code{1..254}). If an \kw{ON ERROR GOTO} handler is active, transfers control to the handler with \code{ERR = \argp{code}} and \code{ERL = current line}; otherwise halts with the standard error message.
+
+% --- F ---
+\refentry{FIELD}{FIELD [\#]\argp{filenum}, \argp{w1} AS \argp{s1\$} [, \argp{w2} AS \argp{s2\$} ...]}
+Maps string variables directly onto byte offsets inside the 128-byte record buffer of an open random-access (\code{"R"}) file. Each \argp{s\$} descriptor receives flag bit \code{01H} so \kw{LSET}/\kw{RSET} write directly in-place into the file buffer and \code{RT\_STR\_GC} never relocates it. If the sum of widths exceeds the file's record length (default 128), raises \code{?FO Error} (50, Field overflow).
+\reftag{Warning} Never assign a \kw{FIELD} variable with ordinary \code{=} (which detaches it into the string pool); always use \kw{LSET} or \kw{RSET}.
+
+\refentry{FOR ... TO ... [STEP] ... NEXT}{FOR \argp{var} = \argp{start} TO \argp{limit} [STEP \argp{inc}] ... NEXT [\argp{var1}, ...]}
+Executes a loop body while \argp{var} progresses from \argp{start} to \argp{limit} by \argp{inc} (default \code{1}). Supports both fast 16-bit integer (\code{\%}) loops and 32-bit MBF32 float loops, including negative \kw{STEP} values. \kw{NEXT} may omit the variable name or close multiple nested loops at once (\code{NEXT J, I}). In GRAFBAS (matching MBASIC-80), the loop body executes at least once unless \argp{start} already exceeds \argp{limit} on entry (checked before entry in compiled loops and standard MBASIC style).
+\begin{lstlisting}
+10 FOR I% = 10 TO 0 STEP -2 : PRINT I%; : NEXT I%
+\end{lstlisting}
+
+% --- G ---
+\refentry{GET (Graphics Blitter)}{GET (\argp{x1}, \argp{y1})-(\argp{x2}, \argp{y2}), \argp{array}[(\argp{idx}...)]}
+Captures a rectangular screen region (inclusive, normalized automatically if $x_1 > x_2$ or $y_1 > y_2$, AllRAM-safe across $Y = 128$) into a numeric array (\code{\%} or \code{!}). Stores a 4-byte header (\code{width\_px}, \code{height\_px}) followed by packed 6-pixel PMD 85-3 cells (bits \code{0..5} = pixels, bits \code{6..7} = color). See Chapter~\ref{ch:gfx} for sizing formulas.
+
+\refentry{GET (Random-Access Disk File)}{GET [\#]\argp{filenum} [, \argp{recnum}]}
+Reads 1-based record \argp{recnum} (\code{1..32767}) from an open random-access (\code{"R"}) file into its record buffer via CP/M BDOS 33, updating all \kw{FIELD} variables automatically. If \argp{recnum} is omitted, reads \code{LOC(\argp{filenum}) + 1}. Reading past EOF zero-fills the record buffer cleanly. Disambiguated automatically from graphics \kw{GET} by the absence of a leading \code{(}.
+
+\refentry{GOSUB ... RETURN}{GOSUB \argp{line} \qquad / \qquad RETURN}
+Calls the subroutine starting at \argp{line}, pushing the return point onto the runtime call stack. \kw{RETURN} resumes execution immediately after the matching \kw{GOSUB}. Executing \kw{RETURN} with an empty stack raises \code{?RG Error} (3).
+
+\refentry{GOTO}{GOTO \argp{line}}
+Transfers execution unconditionally to \argp{line}. Raises \code{?UL Error} (8) if \argp{line} does not exist.
+
+\refentry{GPRINT}{GPRINT \argp{col}, \argp{y}, \argp{text\$}}
+Draws ASCII text (\code{32..127}) directly into VideoRAM using GRAFBAS's built-in 6$\times$8 bitmap font at byte column \argp{col} (\code{0..47}) and scanline \argp{y} (\code{0..255}) using active \kw{COLOR}. Characters extending past column 47 or scanline 255 (or negative coordinates) are cleanly clipped without wrapping past \code{FFFFH} or corrupting hidden scratchpad bytes.
+\begin{lstlisting}
+10 COLOR 3 : GPRINT 12, 8, "SCORE: " + STR$(SC%)
+\end{lstlisting}
+
+% --- I ---
+\refentry{IF ... THEN ... [ELSE]}{IF \argp{cond} THEN \{\argp{stmts} | \argp{line}\} [ELSE \{\argp{stmts} | \argp{line}\}]}
+Evaluates numeric expression \argp{cond}. If nonzero (true), executes the \kw{THEN} clause (a line-number jump or one or more colon-separated statements); if zero (false), skips to the optional \kw{ELSE} clause or the next program line. Supports nested \kw{IF...THEN...ELSE} clauses on the same line.
+\begin{lstlisting}
+10 IF X < 0 THEN PRINT "NEG" : X = 0 ELSE IF X = 0 THEN 100 ELSE PRINT X
+\end{lstlisting}
+
+\refentry{INPUT}{INPUT [;] ["\argp{prompt}" \{; | ,\}] \argp{var1} [, \argp{var2} ...]}
+Reads comma-separated console input into scalar variables or array elements (e.g., \code{INPUT A(I)}). A semicolon after \argp{"prompt"} appends \code{? }; a comma suppresses \code{? }. Leading \code{INPUT ;} keeps the cursor on the same line after Return. Extra/missing items or invalid numbers prompt \code{?Redo from start}.
+
+\refentry{INPUT\#}{INPUT \#\argp{filenum}, \argp{var1} [, \argp{var2} ...]}
+Reads comma- or newline-delimited values from an open sequential input (\code{"I"}) file into scalars or array elements. Properly unquotes quoted strings containing embedded commas (matching \kw{WRITE\#}). Reading past EOF raises \code{?IE Error} (62, Input past end).
+
+% --- K ---
+\refentry{KEYBEEP}{KEYBEEP [ON | OFF | \argp{expr}]}
+Controls the TESLA PMD 85-3 hardware keyboard acoustic click via 8255 PPI Port C bit 2 (\code{PC2}, BSR \code{04H}/\code{05H} $\to$ port \code{0F7H})---identical to pressing \textbf{SHIFT+END} on the keyboard:
+\begin{itemize}
+  \item \code{KEYBEEP} (no argument): Toggles the current key-click state.
+  \item \code{KEYBEEP OFF} or \code{KEYBEEP 0}: Sets \code{PC2 = 1} (yellow LED on, key-click muted).
+  \item \code{KEYBEEP ON} or \code{KEYBEEP \argp{nonzero}}: Sets \code{PC2 = 0} (yellow LED off, key-click active).
+\end{itemize}
+\reftag{Remarks} \kw{SOUND} and \kw{BEEP} automatically preserve \code{PC2} across playback, so playing game SFX or piano notes never re-enables key clicks while \kw{KEYBEEP OFF} is active.
+
+% --- L ---
+\refentry{LET}{[LET] \argp{lvalue} = \argp{expression}}
+Assigns the value of \argp{expression} to a scalar variable or 1D/2D array element. The \kw{LET} keyword is optional. Automatically converts between integer (\code{\%}) and single-precision float (\code{!}); assigning a string to a numeric variable (or vice versa) raises \code{?TM Error} (13).
+
+\refentry{LINE}{LINE [(\argp{x1}, \argp{y1})]-(\argp{x2}, \argp{y2}) [, \argp{color}] [, B | BF]}
+Draws a line segment, rectangle outline (\code{B}), or byte-wide filled rectangle (\code{BF}). Omitting \code{(\argp{x1}, \argp{y1})} draws from the last graphics cursor (\code{GFX\_LAST\_X}, \code{GFX\_LAST\_Y})---ideal for plotting continuous curves. Updates the graphics cursor to \code{(\argp{x2}, \argp{y2})} and respects \kw{WINDOW} and \kw{COLOR}.
+\reftag{Performance} Horizontal lines and \code{BF} rectangles blast 6 pixels per memory write; on-screen diagonals use GRAFBAS's turbo incremental VRAM Bresenham stepper ($\sim$133\,T-states/px, faster than PMD 85-3 Monitor \code{INPOL}).
+
+\refentry{LINE INPUT / LINE INPUT\#}{LINE INPUT ["\argp{prompt}" \{; | ,\}] \argp{strvar\$} \quad / \quad LINE INPUT \#\argp{n}, \argp{strvar\$}}
+Reads an entire line of up to 126 characters (including commas, quotes, and leading spaces) from the console or sequential input file \code{\#\argp{n}} into string scalar or array element \argp{strvar\$}, without printing a \code{?} prompt.
+
+\refentry{LOCATE}{LOCATE \argp{row} [, \argp{col}]}
+Moves the GRAFBAS direct-VRAM text cursor (\kw{SCREEN 1}) to 1-based \argp{row} (\code{1..32}) and optional 1-based \argp{col} (\code{1..48}). Values are clamped cleanly to valid screen coordinates.
+
+\refentry{LPRINT / LPRINT USING}{LPRINT [\argp{item} ...] \qquad / \qquad LPRINT USING \argp{fmt\$}; \argp{item} ...}
+Identical to \kw{PRINT} and \kw{PRINT USING}, but routes all output to the CP/M line printer via BDOS function 5 (default line width 132 columns, adjustable via \kw{WIDTH LPRINT \argp{n}}; current column readable via \kw{LPOS(0)}).
+
+\refentry{LSET / RSET}{LSET \argp{strvar\$} = \argp{expr\$} \qquad / \qquad RSET \argp{strvar\$} = \argp{expr\$}}
+Left-justifies (\kw{LSET}) or right-justifies (\kw{RSET}) \argp{expr\$} inside the existing length of \argp{strvar\$}, truncating excess characters on the right or padding with spaces. When \argp{strvar\$} is bound to a random-access buffer by \kw{FIELD}, writes \emph{directly in-place} into the record buffer without allocating heap memory.
+
+% --- M ---
+\refentry{MID\$ (Statement)}{MID\$(\argp{strvar\$}, \argp{start} [, \argp{length}]) = \argp{expr\$}}
+Replaces characters inside string variable \argp{strvar\$} beginning at 1-based position \argp{start} with up to \argp{length} characters from \argp{expr\$}, without changing \code{LEN(\argp{strvar\$})}. Never mutates shared string literals in-place (copies to fresh pool space first if needed).
+\begin{lstlisting}
+10 A$ = "HELLO WORLD" : MID$(A$, 7, 5) = "PMD85" : PRINT A$   ' HELLO PMD85
+\end{lstlisting}
+
+% --- N ---
+\refentry{NULL}{NULL \argp{n}}
+Configures \argp{n} (\code{0..255}) NUL (\code{00H}) padding bytes emitted after every CR/LF on the console and line printer (for slow mechanical teleprinters). NUL padding is never written into disk data files.
+
+% --- O ---
+\refentry{ON ERROR GOTO}{ON ERROR GOTO \argp{line}}
+Enables runtime error trapping (\argp{line} $\ne 0$) or disables it (\code{ON ERROR GOTO 0}). When any runtime error occurs while trapping is active, execution jumps to \argp{line} with \kw{ERR} set to the error code and \kw{ERL} set to the offending line number. An error handler must exit via \kw{RESUME}; encountering \kw{END} or a nested error inside a handler without \kw{RESUME} halts the program.
+\begin{lstlisting}
+10 ON ERROR GOTO 900
+20 OPEN "I", #1, "MISSING.DAT"
+30 PRINT "DONE" : END
+900 PRINT "CAUGHT ERR="; ERR; "AT LINE"; ERL : RESUME NEXT
+\end{lstlisting}
+
+\refentry{ON ... GOTO / ON ... GOSUB}{ON \argp{expr} GOTO \argp{l1}, \argp{l2}, ... \quad / \quad ON \argp{expr} GOSUB \argp{l1}, \argp{l2}, ...}
+Evaluates \argp{expr} to an integer $k$. If $1 \le k \le N$, jumps to (or calls) the $k$-th line number in the list. If $k = 0$ or $k > N$, falls through to the next statement. Negative $k$ or $k > 255$ raises \code{?FC Error} (5).
+
+\refentry{OPEN}{OPEN \argp{mode\$}, [\#]\argp{filenum}, \argp{filename\$} [, \argp{reclen}]}
+Opens CP/M disk file \argp{filename\$} on slot \argp{filenum} (\code{1..3}). \argp{mode\$} (first character, case-insensitive) must be:
+\begin{itemize}
+  \item \code{"I"}: Sequential input (must exist, else \code{?FN Error} 53).
+  \item \code{"O"}: Sequential output (deletes and recreates existing file).
+  \item \code{"R"}: Random access (opens existing file or creates new; optional \argp{reclen} in \code{1..128}, default 128).
+\end{itemize}
+Opening an already-open slot raises \code{?AO Error} (55); invalid slot raises \code{?BN Error} (52); invalid mode raises \code{?FM Error} (54).
+
+\refentry{OPTION BASE}{OPTION BASE \{0 | 1\}}
+Sets the minimum array subscript to \code{0} (default) or \code{1}. Must execute before any array is dimensioned or accessed.
+
+\refentry{OUT}{OUT \argp{port}, \argp{byte}}
+Outputs the low 8 bits of \argp{byte} (\code{0..255}) directly to Intel 8080 I/O port \argp{port} (\code{0..255}). Useful for accessing PMD 85-3 MHB8253 timers (\code{\&H5C--\&H5F}), 8255 PPI (\code{\&HF4--\&HF7}), and 8251 USART (\code{\&H1E--\&H1F}).
+
+% --- P ---
+\refentry{PAINT}{PAINT (\argp{x}, \argp{y}) [, \argp{color}]}
+Performs an iterative 6-pixel byte-accelerated scanline flood fill starting at \code{(\argp{x}, \argp{y})}, filling all connected dark (unlit) pixels bounded by any lit pixel or screen edge using \argp{color} (or active \kw{COLOR}) in \code{SET} mode. AllRAM-safe across $Y = 128$, respects \kw{WINDOW}, and dynamically borrows up to 384 bytes (128 spans) from the free gap between variables and the string pool.
+
+\refentry{PAUSE}{PAUSE \argp{ticks}}
+Delays execution for \argp{ticks} intervals ($\approx 10$\,ms per tick on a 2.048\,MHz MHB8080A, so \code{PAUSE 100} waits $\approx 1$\,second).
+
+\refentry{POKE}{POKE \argp{address}, \argp{byte}}
+Writes the low 8 bits of \argp{byte} directly to 16-bit memory address \argp{address}. Use hex literals (\code{\&HC03A}) for addresses $\ge 32768$.
+
+\refentry{PRESET / PSET}{PSET (\argp{x}, \argp{y}) [, \argp{color}] \qquad / \qquad PRESET (\argp{x}, \argp{y})}
+Plots (\kw{PSET}) or erases (\kw{PRESET}) a single pixel at \code{(\argp{x}, \argp{y})}, updating the graphics cursor (\code{GFX\_LAST\_X}/\code{Y}). Both respect active \kw{WINDOW} scaling and clip out-of-bounds coordinates silently.
+
+\refentry{PRINT / PRINT\#}{PRINT [\argp{item} [; | ,] ...] \qquad / \qquad PRINT \#\argp{filenum}, [\argp{item} ...]}
+Outputs formatted numbers and strings to the console (shorthand \code{?}) or sequential output file \code{\#\argp{filenum}}. Positive numbers are preceded by a space, negative numbers by \code{-}, and all numbers are followed by a trailing space. A semicolon (\code{;}) suppresses spacing; a comma (\code{,}) advances to the next 14-column print zone; a trailing \code{;} or \code{,} suppresses the terminating CR/LF. Accepts \kw{TAB(\argp{n})} and \kw{SPC(\argp{n})}.
+
+\refentry{PRINT USING / PRINT\# USING}{PRINT [\#\argp{n},] USING \argp{fmt\$}; \argp{expr1} [; | , \argp{expr2} ...]}
+Formats strings and numbers according to template \argp{fmt\$} (cycling \argp{fmt\$} if more expressions follow than format fields). Supports every standard Microsoft BASIC-80 format specifier:
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l l >{\raggedright\arraybackslash}X}
+\toprule
+\normalfont\textbf{Token} & \textbf{Example Format} & \textbf{Output \& Behavior} \\
+\midrule
+! & \code{"!"} on \code{"PMD"} & \code{P} (first character only) \\
+\textbackslash\ \ \textbackslash & \code{"\textbackslash\ \ \textbackslash"} on \code{"AB"} & \code{"AB\ \ "} ($2 + n$ chars; right-padded or truncated) \\
+\& & \code{"\&"} on \code{"GRAFBAS"} & \code{GRAFBAS} (entire string verbatim) \\
+\# & \code{"\#\#\#\#"} on \code{42} & \code{"\ \ 42"} (right-aligned digit field) \\
+. & \code{"\#\#\#.\#\#"} on \code{3.146} & \code{"\ \ 3.15"} (rounded decimal point) \\
++ & \code{"+\#\#\#"} on \code{7} / \code{-7} & \code{"\ +7"} / \code{"\ -7"} (leading or trailing explicit sign) \\
+- & \code{"\#\#\#-"} on \code{-7} / \code{7} & \code{"\ \ 7-"} / \code{"\ \ 7\ "} (trailing minus for negatives) \\
+** & \code{"**\#\#.\#\#"} on \code{9.5} & \code{"***9.50"} (leading asterisk check-protection fill) \\
+\$\$ & \code{"\$\$\#\#.\#\#"} on \code{9.5} & \code{"\ \ \$9.50"} (floating dollar sign before first digit) \\
+**\$ & \code{"**\$\#\#.\#\#"} on \code{9.5} & \code{"***\$9.50"} (asterisk fill + floating dollar sign) \\
+, & \code{"\#\#,\#\#\#.\#\#"} on \code{12345.6} & \code{"12,345.60"} (thousands separator before decimal) \\
+\^{}\^{}\^{}\^{} & \code{"\#.\#\#\#\^{}\^{}\^{}\^{}"} on \code{1234} & \code{"1.234E+03"} (scientific notation exponent) \\
+\_ & \code{"\_\#=\#\#"} on \code{5} & \code{"\#=\ 5"} (escape next char literally) \\
+\% (auto) & \code{"\#\#"} on \code{1234} & \code{"\%1234"} (automatic overflow prefix) \\
+\bottomrule
+\end{tabularx}
+\caption{Complete \kw{PRINT USING} format specifier reference.}
+\end{table}
+
+\refentry{PUT (Graphics Blitter)}{PUT (\argp{x}, \argp{y}), \argp{array}[(\argp{idx}...)] [, XOR | PSET | PRESET | AND | OR]}
+Blits a sprite previously captured by \kw{GET} onto the screen with its top-left corner at \code{(\argp{x}, \argp{y})}. Default action is \kw{XOR}. Safely clips at all screen edges and crosses $Y = 128$ in AllRAM mode. When \code{x MOD 6 = 0}, \code{width MOD 6 = 0}, and action is \kw{XOR} or \kw{PSET}, executes the turbo byte-aligned fast path ($\sim$9$\times$ faster). See Chapter~\ref{ch:gfx}.
+
+\refentry{PUT (Random-Access Disk File)}{PUT [\#]\argp{filenum} [, \argp{recnum}]}
+Writes the 128-byte record buffer of open random-access (\code{"R"}) file \argp{filenum} to 1-based record \argp{recnum} (\code{1..32767}) via CP/M BDOS 34. If \argp{recnum} is omitted, writes \code{LOC(\argp{filenum}) + 1}.
+
+% --- R ---
+\refentry{RANDOMIZE}{RANDOMIZE [\argp{seed}]}
+Seeds the pseudo-random number generator used by \kw{RND}. With an integer \argp{seed}, produces a reproducible sequence; without an argument, mixes the current seed with a constant offset. In interactive games, incrementing a counter while waiting for a keypress (\code{WHILE INKEY\$="" : S\%=S\%+1 : WEND : RANDOMIZE S\%}) provides fresh entropy every run.
+
+\refentry{READ / RESTORE}{READ \argp{var1} [, \argp{var2} ...] \qquad / \qquad RESTORE [\argp{line}]}
+\kw{READ} fetches the next constant(s) from \kw{DATA} statements into scalar variables or array elements. Attempting to read past the last \kw{DATA} item raises \code{?OD Error} (4, Out of DATA). \kw{RESTORE} resets the data pointer to the beginning of the program (or to the first \kw{DATA} statement at or after \argp{line}).
+
+\refentry{REM / '}{REM \argp{comment} \qquad / \qquad ' \argp{comment}}
+Non-executable program comment extending to the end of the line. The apostrophe (\code{'}) may also follow a statement without a preceding colon (except inside \kw{DATA} statements).
+
+\refentry{RESUME}{RESUME [0 | NEXT | \argp{line}]}
+Exits an \kw{ON ERROR GOTO} error handler and resumes execution: \code{RESUME} or \code{RESUME 0} retries the statement that caused the error; \code{RESUME NEXT} continues at the statement immediately following the offending one; \code{RESUME \argp{line}} jumps to \argp{line}. Executing \kw{RESUME} outside an error handler raises \code{?RE Error} (20).
+
+% --- S ---
+\refentry{SCREEN}{SCREEN \{0 | 1\}}
+Selects the console output driver for \kw{PRINT}: \code{0} = standard CP/M / MIKROS 2.2 BDOS console (default, 48$\times$25 text); \code{1} = GRAFBAS direct PMD 85-3 VideoRAM text mode (48$\times$32 characters using the built-in 6$\times$8 font, positioned with \kw{LOCATE} and colored with \kw{COLOR}).
+
+\refentry{SOUND}{SOUND \argp{freq}, \argp{duration}}
+Generates a square wave of frequency \argp{freq} (Hz, \code{20..4000}) for \argp{duration} ticks on the PMD 85-3 speaker by toggling 8255 PPI bit \code{PC2} via BSR (\code{05H}/\code{04H} $\to$ port \code{0F7H}). Preserves \code{PC4} (AllRAM) and restores any active \kw{KEYBEEP OFF} mute state on return.
+
+\refentry{STOP}{STOP}
+Halts execution with \code{Break in \argp{line}} in \code{GBASIC.COM} without clearing variables or closing files (resumable via \kw{CONT}). In compiled \code{GBASC.COM} programs, behaves like \kw{END}.
+
+\refentry{SWAP}{SWAP \argp{var1}, \argp{var2}}
+Exchanges the contents of two scalar variables or array elements of the same type (\code{\%}, \code{!}, or \code{\$}). Raises \code{?TM Error} (13) if their types differ.
+\begin{lstlisting}
+10 IF A(I) > A(J) THEN SWAP A(I), A(J)
+\end{lstlisting}
+
+% --- T ---
+\refentry{TRON / TROFF}{TRON \qquad / \qquad TROFF}
+Turns execution line-number tracing on (\kw{TRON}, prints \code{[10][20]...} as each line executes) or off (\kw{TROFF}). In \code{GBASC.COM}, per-line trace hooks are emitted \emph{only} when the source contains \kw{TRON} or \kw{ON ERROR GOTO}, so untraced compiled loops incur zero overhead.
+
+% --- W ---
+\refentry{WAIT}{WAIT \argp{port}, \argp{mask} [, \argp{xor\_val}]}
+Suspends execution and polls Intel 8080 I/O port \argp{port} until \code{(INP(\argp{port}) XOR \argp{xor\_val}) AND \argp{mask}} becomes nonzero (\argp{xor\_val} defaults to \code{0}).
+
+\refentry{WHILE ... WEND}{WHILE \argp{cond} ... WEND}
+Repeats the enclosed statements while numeric expression \argp{cond} evaluates to nonzero. Unlike \kw{FOR}, if \argp{cond} is false on first entry, the body executes zero times. Supports arbitrary nesting. Unmatched \kw{WHILE}/\kw{WEND} raises \code{?WH Error} (26) or \code{?WE Error} (27).
+
+\refentry{WIDTH}{WIDTH [LPRINT] \argp{cols}}
+Sets the auto-wrap line width (\code{15..255}) for the console (default \code{48} for PMD 85-3) or line printer (\kw{WIDTH LPRINT}, default \code{132}). Setting \code{255} specifies infinite width (disables automatic CR/LF wrapping).
+
+\refentry{WINDOW}{WINDOW [(\argp{wx1}, \argp{wy1})-(\argp{wx2}, \argp{wy2})]}
+Enables floating-point world-to-pixel coordinate transformation for \kw{PSET}, \kw{PRESET}, \kw{LINE}, \kw{CIRCLE}, and \kw{PAINT}: \argp{wx1} maps to pixel $X = 0$, \argp{wx2} to $X = 287$, \argp{wy1} to bottom pixel $Y = 255$, and \argp{wy2} to top pixel $Y = 0$ (standard mathematical Y-up coordinates). Calling \kw{WINDOW} with no arguments restores native pixel coordinates \code{0..287} $\times$ \code{0..255}.
+
+\refentry{WRITE / WRITE\#}{WRITE [\argp{expr1}, ...] \qquad / \qquad WRITE \#\argp{filenum}, [\argp{expr1}, ...]}
+Outputs comma-delimited values to the console or sequential output file \code{\#\argp{filenum}} without leading/trailing numeric spaces and with double quotes around strings---producing compact CSV lines directly readable by \kw{INPUT\#}.
+\begin{lstlisting}
+10 OPEN "O", #1, "LOG.CSV" : WRITE #1, "TESLA", 1986, 3.14 : CLOSE #1
+' Writes exact line: "TESLA",1986,3.14
+\end{lstlisting}

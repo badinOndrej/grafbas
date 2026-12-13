@@ -70,40 +70,37 @@ GFX_LEAVE_VRAM:
     RET
 
 ; ----------------------------------------------------------------------------
-; RT_GCLS: Clear all 256 visible scanlines (48 bytes/line = 12,288 bytes)
-; NEVER touches hidden bytes 48..63 (xx30H..xx3FH)!
-; Also resets text cursor to (0,0) and graphics cursor to (0,0).
+; RT_GCLS: Clear screen via MIKROS 2.2 / PMD 85-3 Monitor terminal sequence
+; (BDOS 9: SOH, SUB, US, '$' -> 01H, 1AH, 1FH, 24H).
+; Clears all 256 visible scanlines (preserving hidden scratchpad xx30H..xx3FH),
+; homes the MIKROS BIOS cursor cleanly without leaving stuck cursor artifacts,
+; and resets GRAFBAS text & graphics cursors to (0,0).
 ; ----------------------------------------------------------------------------
 RT_GCLS:
-    LXI H, VRAM_BASE
-    LXI D, 16                   ; Stride gap (64 - 48 = 16 hidden bytes)
-    MVI B, 0                    ; 256 lines (0 wraps after 256 DCRs)
     XRA A
-.LINE:
-    ; Unrolled 8 bytes per loop * 6 = 48 visible bytes (~2.5x faster!)
-    MVI C, 6
-.COL:
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    MOV M, A
-    INX H
-    DCR C
-    JNZ .COL
-    DAD D                       ; Skip 16 hidden bytes!
+    STA RT_CUR_VAL              ; Discard any prior hidden cursor (1FH wipes all)
+    MVI C, BDOS_PRTSTR
+    LXI D, .CLS_STR
+    CALL CPM_BDOS
+    ; Hide MIKROS's freshly drawn underline cursor in col 0 (scanlines 0..15)
+    ; and remember its VRAM address/mask so RT_RESTORE_CUR can XOR it back
+    ; right before the next BDOS CONOUT (zero stray cursor, zero ghost artifact).
+    LXI H, VRAM_BASE
+    LXI D, VRAM_STRIDE
+    MVI B, 16
+.FIND_CUR:
+    MOV A, M
+    ORA A
+    JNZ .HIDE_CUR
+    DAD D
     DCR B
-    JNZ .LINE
+    JNZ .FIND_CUR
+    JMP .RESET_CUR
+.HIDE_CUR:
+    STA RT_CUR_VAL
+    SHLD RT_CUR_ADDR
+    MVI M, 0
+.RESET_CUR:
     ; Reset text & graphics cursors
     XRA A
     STA RT_CON_COL
@@ -112,6 +109,8 @@ RT_GCLS:
     SHLD GFX_LAST_X
     SHLD GFX_LAST_Y
     RET
+.CLS_STR:
+    DB 01H, 1AH, 1FH, '$'
 
 ; ----------------------------------------------------------------------------
 ; RT_GCOLOR: Set foreground color attribute (A = 0..3) and mode (B = 0..2).
@@ -517,16 +516,242 @@ RT_GLINE:
     LHLD GFX_Y2
     MOV A, D
     CMP H
-    JNZ .BRESENHAM
+    JNZ .TRY_FAST
     MOV A, E
     CMP L
-    JNZ .BRESENHAM
+    JNZ .TRY_FAST
     ; Y1 == Y2!
     MOV A, H
     ORA A
     JNZ .EXIT                   ; Offscreen Y
     MOV A, L
     CALL GFX_HLINE_RAW
+    JMP .EXIT
+
+; Turbo in-register incremental VRAM Bresenham for on-screen SET/XOR lines
+; with |X2 - X1| <= 255. Computes VRAM ptr & 6-px bitmask ONCE, then steps
+; HL (+/-64, +1) and bitmask B in registers (~133 T-states/px vs ~1,600 old!).
+.TRY_FAST:
+    LDA GFX_MODE
+    CPI GMODE_RESET
+    JZ .BRESENHAM
+    MOV A, D                    ; D = Y1_hi, H = Y2_hi from above
+    ORA H
+    JNZ .BRESENHAM
+    ; Check X1 in [0..287]
+    LHLD GFX_X1
+    MOV A, H
+    ORA A
+    JZ .X1_OK
+    CPI 1
+    JNZ .BRESENHAM
+    MOV A, L
+    CPI 32
+    JNC .BRESENHAM
+.X1_OK:
+    XCHG                        ; DE = X1
+    ; Check X2 in [0..287]
+    LHLD GFX_X2
+    MOV A, H
+    ORA A
+    JZ .X2_OK
+    CPI 1
+    JNZ .BRESENHAM
+    MOV A, L
+    CPI 32
+    JNC .BRESENHAM
+.X2_OK:
+    ; Normalize X1 <= X2 so X always steps right (+1)
+    MOV A, D
+    CMP H
+    JC .ORD_OK
+    JNZ .DO_SWAP
+    MOV A, E
+    CMP L
+    JC .ORD_OK
+    JZ .ORD_OK
+.DO_SWAP:
+    XCHG                        ; DE = old X2 (new X1), HL = old X1 (new X2)
+    SHLD GFX_X2
+    XCHG
+    SHLD GFX_X1
+    XCHG
+    PUSH H
+    PUSH D
+    LHLD GFX_Y1
+    XCHG
+    LHLD GFX_Y2
+    SHLD GFX_Y1
+    XCHG
+    SHLD GFX_Y2
+    POP D
+    POP H
+.ORD_OK:
+    ; dx = X2 - X1 (HL - DE); must fit in 8 bits (0..255)
+    MOV A, L
+    SUB E
+    MOV L, A
+    MOV A, H
+    SBB D
+    JNZ .BRESENHAM
+    MOV A, L
+    STA GFX_DX
+    ; dy = |Y2 - Y1| and patch Y-step opcodes (ADI/INR vs SUI/DCR)
+    LDA GFX_Y1
+    MOV B, A
+    LDA GFX_Y2
+    SUB B
+    JC .Y_UP
+    STA GFX_DY
+    MVI A, 0C6H                 ; ADI 40H (+64)
+    STA .FX_YLO
+    STA .FY_YLO
+    MVI A, 024H                 ; INR H
+    STA .FX_YHI
+    STA .FY_YHI
+    JMP .Y_DONE
+.Y_UP:
+    CMA
+    INR A
+    STA GFX_DY
+    MVI A, 0D6H                 ; SUI 40H (-64)
+    STA .FX_YLO
+    STA .FY_YLO
+    MVI A, 025H                 ; DCR H
+    STA .FX_YHI
+    STA .FY_YHI
+.Y_DONE:
+    ; Patch pixel opcode: 0B0H (ORA B = SET) or 0A8H (XRA B = XOR)
+    LDA GFX_MODE
+    ORA A
+    MVI A, 0B0H
+    JZ .SET_OP
+    MVI A, 0A8H
+.SET_OP:
+    STA .FX_OP
+    STA .FY_OP
+    ; Compute starting VRAM address HL and 6-pixel bitmask B ONCE
+    LDA GFX_Y1
+    RRC
+    RRC
+    MOV B, A
+    ANI 0C0H
+    MOV C, A                    ; C = (Y1 & 3) << 6
+    MOV A, B
+    ANI 3FH
+    ORI 0C0H
+    MOV B, A                    ; B = 0C0H | (Y1 >> 2)
+    LHLD GFX_X1
+    XCHG
+    CALL GFX_X_TO_COL_BIT       ; A = col (0..47), D = bitmask (01..20H); preserves BC
+    ORA C
+    MOV L, A
+    MOV H, B                    ; HL = starting VRAM byte address
+    MOV B, D                    ; B = starting bitmask (01..20H)
+    LDA GFX_COLOR
+    MOV C, A                    ; C = GFX_COLOR (00, 40, 80, C0)
+    ; Dispatch Major-X (dx >= dy) vs Major-Y (dy > dx)
+    LDA GFX_DX
+    MOV D, A                    ; D = dx
+    LDA GFX_DY                  ; A = dy
+    CMP D
+    JZ .MAJOR_X
+    JNC .MAJOR_Y
+.MAJOR_X:
+    STA .FX_SUB_DY+1
+    MOV A, D
+    STA .FX_ADD_DX+1
+    MOV E, A
+    INR E                       ; E = dx + 1 (0 wraps after 256 pixels)
+    ORA A
+    RAR
+    MOV D, A                    ; D = err = dx >> 1
+.FX_LOOP:
+    MOV A, M
+.FX_OP:
+    ORA B                       ; Patched: B0H (ORA B) or A8H (XRA B)
+    ANI 3FH
+    ORA C
+    MOV M, A
+    MOV A, B
+    ADD A
+    CPI 40H
+    JC .FX_SC
+    MVI A, 01H
+    INX H
+.FX_SC:
+    MOV B, A
+    MOV A, D
+.FX_SUB_DY:
+    SUI 0                       ; Patched: dy
+    JNC .FX_NY
+.FX_ADD_DX:
+    ADI 0                       ; Patched: dx
+    MOV D, A
+    MOV A, L
+.FX_YLO:
+    ADI 40H                     ; Patched: C6H (ADI) or D6H (SUI)
+    MOV L, A
+    JNC .FX_NEXT
+.FX_YHI:
+    INR H                       ; Patched: 24H (INR H) or 25H (DCR H)
+    DCR E
+    JNZ .FX_LOOP
+    JMP .EXIT
+.FX_NY:
+    MOV D, A
+.FX_NEXT:
+    DCR E
+    JNZ .FX_LOOP
+    JMP .EXIT
+
+.MAJOR_Y:
+    STA .FY_ADD_DY+1
+    MOV E, A
+    INR E                       ; E = dy + 1 (0 wraps after 256 pixels)
+    MOV A, D
+    STA .FY_SUB_DX+1
+    LDA GFX_DY
+    ORA A
+    RAR
+    MOV D, A                    ; D = err = dy >> 1
+.FY_LOOP:
+    MOV A, M
+.FY_OP:
+    ORA B                       ; Patched: B0H (ORA B) or A8H (XRA B)
+    ANI 3FH
+    ORA C
+    MOV M, A
+    MOV A, L
+.FY_YLO:
+    ADI 40H                     ; Patched: C6H (ADI) or D6H (SUI)
+    MOV L, A
+    JNC .FY_YOK
+.FY_YHI:
+    INR H                       ; Patched: 24H (INR H) or 25H (DCR H)
+.FY_YOK:
+    MOV A, D
+.FY_SUB_DX:
+    SUI 0                       ; Patched: dx
+    JNC .FY_NX
+.FY_ADD_DY:
+    ADI 0                       ; Patched: dy
+    MOV D, A
+    MOV A, B
+    ADD A
+    CPI 40H
+    JC .FY_SC
+    MVI A, 01H
+    INX H
+.FY_SC:
+    MOV B, A
+    DCR E
+    JNZ .FY_LOOP
+    JMP .EXIT
+.FY_NX:
+    MOV D, A
+    DCR E
+    JNZ .FY_LOOP
     JMP .EXIT
 
 .BRESENHAM:
@@ -939,9 +1164,10 @@ RT_GCIRCLE:
     JMP GFX_PSET_RAW
 
 ; ----------------------------------------------------------------------------
-; RT_GPAINT: Iterative Scanline Flood-Fill starting at (GFX_X1, GFX_Y1).
-; Fills connected dark (unlit) region bounded by lit pixels or screen edges.
-; Uses active GFX_COLOR (always in SET mode while filling).
+; RT_GPAINT: Fast 6-Pixel Byte-Accelerated Iterative Scanline Flood-Fill.
+; Starts at (GFX_X1, GFX_Y1), fills connected dark (unlit) region bounded by
+; lit pixels or screen edges using active GFX_COLOR (SET mode).
+; Uses direct VRAM byte/bit stepping & 6-pixel byte skipping (~25-30x faster!).
 ; ----------------------------------------------------------------------------
 RT_GPAINT:
     LDA GFX_MODE
@@ -949,13 +1175,7 @@ RT_GPAINT:
     MVI A, GMODE_SET
     STA GFX_MODE
     CALL GFX_ENTER_VRAM
-    ; Check starting point is in bounds and unlit
-    LHLD GFX_X1
-    XCHG
-    LHLD GFX_Y1
-    CALL GFX_POINT_RAW
-    JNZ .DONE                   ; Already lit!
-    ; Check bounds of start
+    ; Check bounds of starting point (0 <= Y < 256, 0 <= X < 288)
     LHLD GFX_Y1
     MOV A, H
     ORA A
@@ -963,11 +1183,19 @@ RT_GPAINT:
     LHLD GFX_X1
     MOV A, H
     ORA A
-    JM .DONE
-    XCHG
-    LXI H, 288
-    CALL RT_ICMP
+    JZ .ST_XOK
+    CPI 1
+    JNZ .DONE
+    MOV A, L
+    CPI 32
     JNC .DONE
+.ST_XOK:
+    XCHG                        ; DE = X1
+    LDA GFX_Y1
+    CALL .XY_TO_PTR             ; HL = VRAM ptr, B = bitmask
+    MOV A, M
+    ANA B
+    JNZ .DONE                   ; Already lit!
     ; Borrow up to PAINT_MAX*3 bytes dynamically below STR_PTR (clamped to STR_LIMIT)
     LHLD STR_PTR
     SHLD PAINT_END
@@ -1020,54 +1248,116 @@ RT_GPAINT:
     MOV E, M                    ; x_lo
     SHLD PAINT_SP
     STA .PY                     ; Save y
-    ; Skip if already filled
-    MOV L, A
-    MVI H, 0
-    PUSH D
-    CALL GFX_POINT_RAW
-    POP D
-    JNZ .MAIN
-    ; Scan left to find xl (DE = x)
+    ; Compute VRAM ptr (HL), bitmask (B), col (C) ONCE for seed (DE, A)
+    CALL .XY_TO_PTR
+    MOV A, M
+    ANA B
+    JNZ .MAIN                   ; Already filled -> skip!
+    ; Save seed state so .SCAN_R starts without recomputing .XY_TO_PTR
+    SHLD .SEED_PTR
+    MOV A, B
+    STA .SEED_BIT
+    MOV A, C
+    STA .SEED_COL
+    XCHG
+    SHLD .SEED_X
+    XCHG                        ; DE = seed x
+    ; --- Fast byte-skipping scan LEFT to find xl ---
 .SCAN_L:
-    MOV A, D
-    ORA E
-    JZ .GOT_XL
+    MOV A, B
+    CPI 01H
+    JZ .SL_BYTE
+    RRC
+    MOV B, A
+    MOV A, M
+    ANA B
+    JNZ .GOT_XL                 ; Pixel to the left is lit -> DE is xl
     DCX D
-    LDA .PY
-    MOV L, A
-    MVI H, 0
-    PUSH D
-    CALL GFX_POINT_RAW
-    POP D
-    JZ .SCAN_L
-    INX D
+    JMP .SCAN_L
+.SL_BYTE:
+    MOV A, C
+    ORA A
+    JZ .GOT_XL                  ; At col 0 (X = 0)
+    DCX H
+    DCR C
+    MOV A, M
+    ANI 3FH
+    JNZ .SL_PARTIAL
+    ; Entire previous 6-pixel byte is dark -> skip 6 pixels at once!
+    MOV A, E
+    SUI 6
+    MOV E, A
+    JNC .SL_BYTE
+    DCR D
+    JMP .SL_BYTE
+.SL_PARTIAL:
+    MVI B, 20H
+.SL_PBIT:
+    MOV A, M
+    ANA B
+    JNZ .GOT_XL
+    DCX D
+    MOV A, B
+    CPI 01H
+    JZ .SL_BYTE
+    RRC
+    MOV B, A
+    JMP .SL_PBIT
 .GOT_XL:
     XCHG
     SHLD GFX_X1                 ; GFX_X1 = xl
-    XCHG
-    ; Scan right to find xr
+    ; --- Fast byte-skipping scan RIGHT to find xr ---
+    LHLD .SEED_X
+    XCHG                        ; DE = seed x
+    LHLD .SEED_PTR
+    LDA .SEED_BIT
+    MOV B, A
+    LDA .SEED_COL
+    MOV C, A
 .SCAN_R:
+    MOV A, B
+    CPI 20H
+    JZ .SR_BYTE
+    ADD A
+    MOV B, A
+    MOV A, M
+    ANA B
+    JNZ .GOT_XR                 ; Pixel to the right is lit -> DE is xr
     INX D
-    ; Check DE == 288
-    MOV A, D
-    CPI 1
-    JNZ .CHK_R_PT
+    JMP .SCAN_R
+.SR_BYTE:
+    MOV A, C
+    CPI 47
+    JZ .GOT_XR                  ; At col 47 (X = 287)
+    INX H
+    INR C
+    MOV A, M
+    ANI 3FH
+    JNZ .SR_PARTIAL
+    ; Entire next 6-pixel byte is dark -> skip 6 pixels at once!
     MOV A, E
-    CPI 32
-    JZ .GOT_XR
-.CHK_R_PT:
-    LDA .PY
-    MOV L, A
-    MVI H, 0
-    PUSH D
-    CALL GFX_POINT_RAW
-    POP D
-    JZ .SCAN_R
+    ADI 6
+    MOV E, A
+    JNC .SR_BYTE
+    INR D
+    JMP .SR_BYTE
+.SR_PARTIAL:
+    MVI B, 01H
+.SR_PBIT:
+    MOV A, M
+    ANA B
+    JNZ .GOT_XR
+    INX D
+    MOV A, B
+    CPI 20H
+    JZ .SR_BYTE
+    ADD A
+    MOV B, A
+    JMP .SR_PBIT
 .GOT_XR:
-    DCX D
     XCHG
     SHLD GFX_X2                 ; GFX_X2 = xr
-    ; Fill horizontal span [xl..xr] at y = .PY using fast GFX_HLINE_RAW!
+    ; Fill horizontal span [xl..xr] at y = .PY using fast byte-wide GFX_HLINE_RAW!
     LDA .PY
     CALL GFX_HLINE_RAW
     ; Scan row above (y - 1) if y > 0
@@ -1088,6 +1378,29 @@ RT_GPAINT:
     CALL GFX_LEAVE_VRAM
     POP PSW
     STA GFX_MODE
+    RET
+
+; Helper: Convert (DE = x [0..287], A = y [0..255]) ->
+;   HL = VRAM byte ptr, B = bitmask (01..20H), C = col (0..47). Preserves DE!
+.XY_TO_PTR:
+    PUSH D
+    RRC
+    RRC
+    MOV B, A
+    ANI 0C0H
+    MOV C, A                    ; C = (y & 3) << 6
+    MOV A, B
+    ANI 3FH
+    ORI 0C0H
+    MOV B, A                    ; B = 0C0H | (y >> 2)
+    CALL GFX_X_TO_COL_BIT       ; A = col (0..47), D = bitmask; preserves BC
+    MOV E, A
+    ORA C
+    MOV L, A
+    MOV H, B
+    MOV B, D
+    MOV C, E
+    POP D
     RET
 
 ; Push (DE = x, A = y) onto dynamic PAINT stack if space remains (PAINT_SP + 3 <= PAINT_END)
@@ -1130,52 +1443,127 @@ RT_GPAINT:
     POP H
     RET
 
-; Scan horizontal range [GFX_X1..GFX_X2] on scanline A, pushing start of each dark run
+; Fast byte-skipping scan of [GFX_X1..GFX_X2] on scanline A, pushing start of each dark run.
+; Registers during loop: HL = VRAM ptr, DE = x, B = bitmask (01..20H), C = IN_RUN (0/1).
 .SCAN_SPAN:
     STA .SY
+    ; rem = GFX_X2 - GFX_X1 + 1 (1..288)
     LHLD GFX_X1
-    SHLD .SX
-    XRA A
-    STA .IN_RUN
-.SS_LOOP:
-    LHLD .SX
-    XCHG
-    LHLD GFX_X2
-    CALL RT_ICMP                ; .SX vs GFX_X2
-    JC .SS_DO
-    JNZ .SS_RET                 ; .SX > GFX_X2
-.SS_DO:
-    LDA .SY
+    XCHG                        ; DE = xl
+    LHLD GFX_X2                 ; HL = xr
+    MOV A, L
+    SUB E
     MOV L, A
-    MVI H, 0
-    PUSH D
-    CALL GFX_POINT_RAW
-    POP D
-    JNZ .SS_LIT
-    ; Unlit pixel: if not already in a run, push seed and mark IN_RUN=1
-    LDA .IN_RUN
+    MOV A, H
+    SBB D
+    MOV H, A
+    INX H                       ; HL = rem (1..288)
+    SHLD .SREM
+    ; Compute starting (HL = VRAM ptr, B = bitmask) for (DE = xl, A = .SY) ONCE!
+    LDA .SY
+    CALL .XY_TO_PTR
+    MVI C, 0                    ; C = IN_RUN = 0
+.SS_LOOP:
+    ; Byte-skip fast path when aligned at bit 0 (B == 01H) and rem >= 6!
+    MOV A, B
+    CPI 01H
+    JNZ .SS_BIT
+    LDA .SREM+1
     ORA A
-    JNZ .SS_NEXT
-    MVI A, 1
-    STA .IN_RUN
+    JNZ .SS_TRY_BYTE            ; rem >= 256 >= 6
+    LDA .SREM
+    CPI 6
+    JC .SS_BIT
+.SS_TRY_BYTE:
+    MOV A, M
+    ANI 3FH
+    JZ .SS_ALL_DARK             ; All 6 pixels unlit!
+    CPI 3FH
+    JNZ .SS_BIT                 ; Mixed byte -> check bits individually
+    ; All 6 pixels LIT (e.g. already filled row): clear IN_RUN and skip 6 px!
+    MVI C, 0
+    JMP .SS_SKIP6
+.SS_ALL_DARK:
+    ; All 6 pixels DARK: if not already in a run, push seed DE and mark IN_RUN=1!
+    MOV A, C
+    ORA A
+    JNZ .SS_SKIP6
+    MVI C, 1
     LDA .SY
     CALL .PPUSH
-    JMP .SS_NEXT
-.SS_LIT:
-    XRA A
-    STA .IN_RUN
-.SS_NEXT:
-    LHLD .SX
+.SS_SKIP6:
+    ; rem -= 6; if rem == 0 -> RET
+    LDA .SREM
+    SUI 6
+    STA .SREM
+    JNC .SS_S6_CHK0
+    LDA .SREM+1
+    DCR A
+    STA .SREM+1
+    JMP .SS_S6_ADV
+.SS_S6_CHK0:
+    ORA A
+    JNZ .SS_S6_ADV
+    LDA .SREM+1
+    ORA A
+    RZ
+.SS_S6_ADV:
     INX H
-    SHLD .SX
+    MOV A, E
+    ADI 6
+    MOV E, A
+    JNC .SS_LOOP
+    INR D
     JMP .SS_LOOP
-.SS_RET:
-    RET
+.SS_BIT:
+    MOV A, M
+    ANA B
+    JNZ .SS_LIT
+    ; Unlit pixel: if not already in a run, push seed DE and mark IN_RUN=1
+    MOV A, C
+    ORA A
+    JNZ .SS_STEP1
+    MVI C, 1
+    LDA .SY
+    CALL .PPUSH
+    JMP .SS_STEP1
+.SS_LIT:
+    MVI C, 0
+.SS_STEP1:
+    ; rem -= 1; if rem == 0 -> RET
+    LDA .SREM
+    SUI 1
+    STA .SREM
+    JNC .SS_S1_CHK0
+    LDA .SREM+1
+    DCR A
+    STA .SREM+1
+    JMP .SS_S1_ADV
+.SS_S1_CHK0:
+    ORA A
+    JNZ .SS_S1_ADV
+    LDA .SREM+1
+    ORA A
+    RZ
+.SS_S1_ADV:
+    INX D
+    MOV A, B
+    ADD A
+    CPI 40H
+    JC .SS_SAMEB
+    MVI A, 01H
+    INX H
+.SS_SAMEB:
+    MOV B, A
+    JMP .SS_LOOP
 
-.PY:     DB 0
-.SY:     DB 0
-.IN_RUN: DB 0
-.SX:     DW 0
+.PY:       DB 0
+.SY:       DB 0
+.SEED_BIT: DB 0
+.SEED_COL: DB 0
+.SEED_PTR: DW 0
+.SEED_X:   DW 0
+.SREM:     DW 0
 
 ; ----------------------------------------------------------------------------
 ; RT_GBPLOT: Fast PMD-85-3 native 6-pixel cell sprite/bitmap blit.

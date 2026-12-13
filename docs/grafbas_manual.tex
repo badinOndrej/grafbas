@@ -6,7 +6,7 @@
 \usepackage{lmodern}
 \usepackage{amsmath}
 \usepackage{microtype}
-\usepackage[a4paper,top=22mm,bottom=24mm,left=22mm,right=22mm,headheight=14pt]{geometry}
+\usepackage[a4paper,top=22mm,bottom=24mm,left=20mm,right=20mm,headheight=14pt]{geometry}
 \usepackage{parskip}
 \usepackage{xcolor}
 \usepackage{graphicx}
@@ -43,7 +43,7 @@
   {4pt}
   {\Huge\raggedright}
   [\vspace{4pt}\color{Navy}\rule{\textwidth}{1.2pt}]
-\titlespacing*{\chapter}{0pt}{-10pt}{16pt}
+\titlespacing*{\chapter}{0pt}{-10pt}{14pt}
 
 \titleformat{\section}
   {\normalfont\sffamily\Large\bfseries\color{Navy}}
@@ -59,8 +59,8 @@
 % --- Running Headers & Footers ---
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\sffamily\small\color{Slate}\leftmark}
-\fancyhead[R]{\sffamily\small\color{Slate}GRAFBAS 1.0 Reference Manual}
+\fancyhead[L]{\sffamily\footnotesize\color{Slate}\leftmark}
+\fancyhead[R]{\sffamily\footnotesize\color{Slate}GRAFBAS 1.0 Reference Manual}
 \fancyfoot[L]{\sffamily\footnotesize\color{Slate}TESLA PMD 85-3 / MIKROS 2.2 (CP/M 2.2)}
 \fancyfoot[R]{\sffamily\small\bfseries\color{Navy}\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -82,8 +82,8 @@
   frameround=tttt,
   xleftmargin=4pt,
   xrightmargin=4pt,
-  aboveskip=8pt,
-  belowskip=8pt,
+  aboveskip=6pt,
+  belowskip=6pt,
   breaklines=true,
   columns=fullflexible,
   keepspaces=true,
@@ -94,6 +94,19 @@
 \newcommand{\kw}[1]{\texttt{\bfseries #1}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\argp}[1]{\textit{#1}}
+\newcommand{\meta}[1]{\textnormal{\textit{#1}}}
+
+% Classic Reference Manual entry block (Statement / Command / Function)
+\newcommand{\refentry}[2]{%
+  \par\penalty-150\vspace{8pt}\noindent
+  \setlength{\fboxsep}{5pt}\setlength{\fboxrule}{0.5pt}%
+  \fcolorbox{RuleGray}{LightBg}{\parbox{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}{%
+    {\sffamily\bfseries\color{Navy}\large #1}\\[1pt]
+    {\ttfamily\small\color{Teal}#2}%
+  }}\par\nopagebreak\vspace{3pt}%
+}
+
+\newcommand{\reftag}[1]{\par\nopagebreak\noindent{\sffamily\bfseries\footnotesize\color{Slate}#1:\ }}
 
 \newsavebox{\grafbox}
 \newenvironment{notebox}[1][Note]{%
@@ -120,7 +133,7 @@
 
 \setcounter{tocdepth}{1}
 \setlist{nosep,leftmargin=1.5em}
-\renewcommand{\arraystretch}{1.18}
+\renewcommand{\arraystretch}{1.16}
 
 % ============================================================================
 \begin{document}
@@ -139,625 +152,87 @@
 \vspace*{-12mm}
 {\sffamily\bfseries\color{white}\large TESLA PMD 85-3 \textbullet\ MIKROS 2.2 (CP/M 2.2) \hfill VERSION 1.0}
 
-\vspace{22mm}
+\vspace{20mm}
 {\sffamily\bfseries\fontsize{40}{44}\selectfont\color{Navy} GRAFBAS 1.0}\\[6pt]
-{\sffamily\LARGE\color{Teal} Reference Manual}\\[10pt]
+{\sffamily\LARGE\color{Teal} Complete Reference Manual}\\[10pt]
 {\sffamily\large\color{Slate} Microsoft BASIC-80 (MBASIC 5.0) Compatible Interactive Interpreter,\\
-Direct VideoRAM Graphics \& Blitter Engine, and Native Intel 8080 Compiler}
+Direct VideoRAM Graphics \& Software Blitter, and Native Intel 8080 Compiler}
 
 \vspace{10mm}
 \begin{center}
   \setlength{\fboxsep}{3pt}
-  \fcolorbox{Navy}{black}{\includegraphics[width=0.66\textwidth]{images/demogfx.png}}
+  \fcolorbox{Navy}{black}{\includegraphics[width=0.64\textwidth]{images/demogfx.png}}
   \\[4pt]
-  {\sffamily\footnotesize\color{Slate} Direct 288$\times$256 PMD 85-3 VideoRAM output rendered by \code{DEMOGFX.COM} (compiled natively by \code{GBASC.COM})}
+  {\sffamily\footnotesize\color{Slate} Direct 288$\times$256 PMD 85-3 VideoRAM output rendered by \code{DEMOGFX.COM} (natively compiled by \code{GBASC.COM})}
 \end{center}
 
 \vspace{8mm}
 \begin{tabularx}{\textwidth}{>{\sffamily\bfseries\color{Navy}}l X}
 \toprule
-Target Hardware & TESLA PMD 85-3 (MHB8080A / Intel 8080 @ 2.048\,MHz, 64\,KB RAM, 288$\times$256 VideoRAM) \\
-Operating System & MIKROS 2.2 (CP/M 2.2 compatible disk OS) \\
-Distribution Binaries & \code{GBASIC.COM} (30.2\,KB), \code{GBASC.COM} (15.9\,KB), \code{GRT.BIN} (16.0\,KB) \\
-Language Dialect & Microsoft BASIC-80 Release 5.0 + GW-BASIC Graphics \& Blitter Extensions \\
-Arithmetic & 16-bit Signed Integer (\code{\%}) and 32-bit MBF32 Floating-Point (\code{!}) \\
-Graphics & Direct AllRAM-safe VideoRAM (lines, circles, flood fill, 6$\times$8 font, \code{BPLOT}, \code{GET}/\code{PUT}) \\
-Disk File I/O & CP/M 2.2 Sequential (\code{"I"}, \code{"O"}) \& Random-Access (\code{"R"}) Files (\code{\#1}--\code{\#3}) \\
+Target Hardware & TESLA PMD 85-3 (MHB8080A / Intel 8080 @ 2.048\,MHz, 64\,KB DRAM, 288$\times$256 VideoRAM) \\
+Operating System & MIKROS 2.2 (CP/M 2.2 compatible disk operating system) \\
+Distribution Binaries & \code{GBASIC.COM} (31.6\,KB), \code{GBASC.COM} (16.5\,KB), \code{GRT.BIN} (17.0\,KB) \\
+Language Dialect & Microsoft BASIC-80 Release 5.0 + GW-BASIC Graphics, Blitter \& PMD 85-3 Hardware Extensions \\
+Arithmetic & 16-bit Signed Integer (\code{\%}) and 32-bit MBF32 Single-Precision Float (\code{!}) \\
+Graphics Engine & Direct AllRAM-safe VideoRAM (turbo incremental \code{LINE}, byte-wide \code{BF}/\code{PAINT}, \code{CIRCLE}, \code{BPLOT}, \code{GPRINT}, \code{GET}/\code{PUT}) \\
+Disk File I/O & CP/M 2.2 Sequential (\code{"I"}, \code{"O"}) \& Random-Access (\code{"R"}) Data Files (\code{\#1}--\code{\#3}) \\
 \bottomrule
 \end{tabularx}
 \end{titlepage}
 
-% --- TABLE OF CONTENTS ---
+% --- PREFACE & CONVENTIONS ---
 \pagenumbering{roman}
+\begingroup
+\setlength{\parskip}{3pt}
+\chapter*{Preface \& Notation Conventions}
+\addcontentsline{toc}{chapter}{Preface \& Notation Conventions}
+
+This manual is the complete technical reference for \textbf{GRAFBAS 1.0}, a Microsoft BASIC-80 (Release 5.0 / MBASIC) and GW-BASIC graphics programming system engineered specifically for the Czechoslovak \textbf{TESLA PMD 85-3} microcomputer running \textbf{MIKROS 2.2} (CP/M 2.2).
+
+Every binary in the GRAFBAS suite---\code{GBASIC.COM} (the interactive interpreter and editor), \code{GBASC.COM} (the native on-target Intel 8080 compiler), and \code{GRT.BIN} (the linkable runtime library)---is written in pure Intel 8080 assembly with zero Z80 instructions and zero external runtime dependencies.
+
+\section*{How This Manual Is Organized}
+\begin{itemize}
+  \item \textbf{Chapter 1} covers the TESLA PMD 85-3 hardware architecture, VideoRAM bit/color layout, AllRAM \code{PC4} paging, memory maps, automatic string garbage collection, and hardware I/O ports (including the 8255 PPI and 8253 real-time timer).
+  \item \textbf{Chapter 2} documents the \code{GBASIC.COM} interactive environment, program editing workflow, and every direct-mode command including a full \kw{EDIT} walkthrough.
+  \item \textbf{Chapter 3} specifies the language grammar, data representations (16-bit integer, 32-bit MBF32 float, string descriptors), arrays, and all 13 operator precedence levels.
+  \item \textbf{Chapter 4} provides an exhaustive \textbf{A--Z Statements Reference} with syntax, semantics, edge cases, error codes, and runnable examples for every GRAFBAS statement.
+  \item \textbf{Chapter 5} provides an exhaustive \textbf{A--Z Built-in Functions Reference} with return types, exact domain/range rules, and examples.
+  \item \textbf{Chapter 6} is a practical guide to PMD 85-3 direct VideoRAM graphics, \kw{WINDOW} transforms, \kw{BPLOT} tiles, \kw{GET}/\kw{PUT} turbo sprite blitting, avoiding color attribute clash, and arcade game design (\code{DONKEY.BAS}).
+  \item \textbf{Chapter 7} explains CP/M 2.2 / MIKROS 2.2 sequential and random-access disk data file programming (\kw{OPEN}, \kw{FIELD}, \kw{MKI\$}/\kw{MKS\$}, \kw{GET}/\kw{PUT}, \kw{EOF}/\kw{LOC}/\kw{LOF}).
+  \item \textbf{Chapter 8} covers the native Intel 8080 compiler (\code{GBASC.COM}), optimization techniques, interpreter vs.\ compiler compatibility, and machine-code interfacing (\kw{DEF USR}/\kw{USR}, Appendix C.4 \kw{CALL}, \kw{VARPTR}).
+  \item \textbf{Appendices A--C} contain the complete MBASIC-80 error code catalog, the PMD 85-3 ASCII/font and MIKROS \code{CONOUT} control-code tables, and the Linux build/simulation toolchain.
+\end{itemize}
+
+\section*{Syntax Notation}
+Throughout this manual, statement and function prototypes use standard Microsoft BASIC-80 notation:
+\begin{itemize}
+  \item \kw{UPPERCASE BOLD}: Reserved keywords and literal punctuation that must be entered as shown (case-insensitive on input; tokenized and listed in uppercase).
+  \item \argp{italic}: User-supplied expressions, variables, line numbers, or strings (e.g., \argp{x}, \argp{str\$}, \argp{line}).
+  \item \code{[ ... ]}: Optional syntax elements. Do not type the square brackets themselves.
+  \item \code{\{ a | b \}}: Mandatory choice between mutually exclusive alternatives.
+  \item \code{...}: Indicates that the preceding item may be repeated as needed.
+  \item \code{0C000H} / \code{\&HC000}: Assembly addresses use trailing \code{H}; BASIC hexadecimal literals use the \code{\&H} prefix.
+\end{itemize}
+\endgroup
+
+\clearpage
 {\setlength{\parskip}{1pt}\tableofcontents}
 \clearpage
 \pagenumbering{arabic}
 
-% ============================================================================
-\chapter{Introduction \& System Architecture}
-% ============================================================================
+% --- CHAPTERS ---
+\input{chapters/ch1_arch}
+\input{chapters/ch2_ide}
+\input{chapters/ch3_lang}
+\input{chapters/ch4_stmts}
+\input{chapters/ch5_funcs}
+\input{chapters/ch6_gfx}
+\input{chapters/ch7_fileio}
+\input{chapters/ch8_compiler}
 
-\textbf{GRAFBAS} is a self-contained Microsoft BASIC-80 (MBASIC 5.0) and GW-BASIC graphics programming system written in pure Intel 8080 assembly for the Czechoslovak \textbf{TESLA PMD 85-3} microcomputer running \textbf{MIKROS 2.2} (CP/M 2.2).
-
-The system consists of three CP/M binaries:
-\begin{itemize}
-  \item \textbf{\code{GBASIC.COM}} (\code{30,886} bytes): Interactive BASIC interpreter with line editor (\kw{EDIT}), \kw{AUTO}, \kw{RENUM}, \kw{MERGE}, \kw{PRINT USING}, full disk data file I/O, automatic mark-compact string garbage collection, and direct PMD 85-3 VideoRAM graphics.
-  \item \textbf{\code{GBASC.COM}} (\code{16,304} bytes): Native Intel 8080 BASIC compiler that runs directly on the PMD 85-3 under MIKROS 2.2 and compiles plain ASCII \code{.BAS} source files into standalone CP/M \code{.COM} executables---no external assembler or linker required.
-  \item \textbf{\code{GRT.BIN}} (\code{16,374} bytes): Standalone Intel 8080 runtime library streamed from disk by \code{GBASC.COM} at link time into every generated \code{.COM} executable.
-\end{itemize}
-
-\section{Why Direct VideoRAM Instead of Monitor Calls?}
-The built-in PMD 85-3 Monitor ROM (\code{E000H--FFFFH}) provides basic drawing entry points (\code{DPOINT}, \code{INPOL}, \code{DCHAR1}), which are slow for games, fractals, and animated graphics. GRAFBAS bypasses Monitor graphics routines completely and writes directly to VideoRAM (\code{C000H--FFFFH}):
-\begin{itemize}
-  \item \textbf{Bit-shifted row addressing:} Scanline addresses are computed directly from $Y$ via bit shifts ($H = \code{0C0H} \mid (Y \gg 2)$, $L = ((Y \mathbin{\&} 3) \ll 6) \mid \text{col}$), with a compact 54-byte shift-subtract helper for $X/6$ and $X \bmod 6$.
-  \item \textbf{AllRAM \code{PC4} Paging Safety:} On the PMD 85-3, Monitor ROM (\code{E000H--FFFFH}) overlays the lower half of VideoRAM ($Y = 128\dots255$) for CPU \emph{reads}. GRAFBAS toggles system 8255 PPI bit \code{PC4} using BSR commands (\code{08H} $\to$ port \code{0F7H} to disconnect ROM; \code{09H} $\to$ port \code{0F7H} to restore ROM) cleanly around every VRAM read/modify operation without disturbing other Port C bits.
-  \item \textbf{Monitor/MIKROS Scratchpad Protection:} Each 64-byte VideoRAM scanline has 48 visible bytes (\code{xx00H..xx2FH}) and 16 hidden bytes (\code{xx30H..xx3FH}) where Monitor and MIKROS keep system variables (\code{C030H--C1FFH}). \kw{CLS}, \kw{GPRINT}, \kw{BPLOT}, and \kw{GET}/\kw{PUT} strictly clip to columns \code{0..47} and never overwrite hidden bytes.
-  \item \textbf{High-speed primitives:} Byte-wide horizontal fills (\kw{LINE ..., BF}, \kw{PAINT}), midpoint integer circles (\kw{CIRCLE}), iterative scanline flood-fill (\kw{PAINT}), native 6-pixel cell blit (\kw{BPLOT}), and a turbo 6-pixel aligned \kw{GET}/\kw{PUT} software blitter achieving $\sim$27\,FPS in compiled arcade demos.
-\end{itemize}
-
-\section{PMD 85-3 Memory Map \& Resource Budgets}
-A stock TESLA PMD 85-3 contains \textbf{64\,KB of physical DRAM}: 48\,KB of main RAM (\code{0000H--BFFFH}) and 16\,KB of VideoRAM (\code{C000H--FFFFH}). Under MIKROS 2.2, CCP, BDOS, and BIOS reside at the top of the 48\,KB RAM region (typically BDOS at \code{A000H--AC00H}), leaving $\sim$40--43\,KB of Transient Program Area (TPA).
-
-\begin{figure}[H]
-\centering
-\begin{tikzpicture}[font=\sffamily\footnotesize, box/.style={draw=Navy, thick, minimum width=11.8cm, align=center}]
-  % Left column: PMD 85-3 Hardware + MIKROS 2.2
-  \node[box, fill=WarnBg, minimum height=1.1cm] (vram2) at (0,6.2) {\textbf{E000H -- FFFFH (8 KB)}\\Lower VideoRAM ($Y=128..255$) / Monitor ROM (\code{PC4})};
-  \node[box, fill=LightBg, minimum height=1.0cm] (vram1) at (0,5.1) {\textbf{C000H -- DFFFH (8 KB)}\\Upper VideoRAM ($Y=0..127$) + Scratchpad \code{xx30H..xx3FH}};
-  \node[box, fill=RuleGray!40, minimum height=0.95cm] (cpm) at (0,4.1) {\textbf{A000H+ -- BFFFH}\\MIKROS 2.2 (BDOS / BIOS) -- \code{0006H} holds TPA Top};
-  \node[box, fill=Teal!15, minimum height=0.9cm] (stk) at (0,3.15) {\textbf{Top of TPA -- 912 B}\\CPU Stack (384 B) + 3 CP/M File Slots (528 B)};
-  \node[box, fill=white, minimum height=1.4cm] (free) at (0,1.98) {\textbf{Free BASIC / Compiled Heap}\\Program + Vars/Arrays $\uparrow$ \quad $\downarrow$ String Pool (\code{RT\_STR\_GC})\\{\scriptsize (\code{PAINT} dynamically borrows 384 B from this gap)}};
-  \node[box, fill=Navy!12, minimum height=1.25cm] (bin) at (0,0.62) {\textbf{0100H -- Binary End}\\{\scriptsize \code{GBASIC.COM}: 30.2\,KB (\code{79A6H}) \textbar\ \code{GRT.BIN}: 16.0\,KB (\code{40F6H})}\\{\scriptsize \code{GBASC.COM}: 15.9\,KB (\code{40B0H}) + 7\,KB tables $\to$ $\sim$17\,KB code RAM}};
-  \node[box, fill=RuleGray!25, minimum height=0.6cm] (zp) at (0,-0.32) {\textbf{0000H -- 00FFH}: CP/M Page Zero (\code{0005H} BDOS, \code{0080H} Command Tail)};
-\end{tikzpicture}
-\caption{TESLA PMD 85-3 / MIKROS 2.2 memory map under GRAFBAS.}
-\end{figure}
-
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{l r r X}
-\toprule
-\textbf{Binary} & \textbf{Size} & \textbf{End Addr} & \textbf{Free RAM (at \code{A000H} TPA / Real MIKROS)} \\
-\midrule
-\code{GBASIC.COM} & 30,886 B & \code{79A6H} & $\sim$8.9\,KB free at \code{A000H} ($\sim$11.9\,KB at \code{AC00H}) \\
-\code{GRT.BIN}    & 16,374 B & \code{40F6H} & Runtime linked into compiled \code{.COM} ($\sim$23+\,KB free RAM) \\
-\code{GBASC.COM}  & 16,304 B & \code{40B0H} & Streams \code{GRT.BIN} from disk $\to$ \textbf{$\sim$17\,KB} free code buffer \\
-\bottomrule
-\end{tabularx}
-\caption{GRAFBAS binary footprints and available TPA memory.}
-\end{table}
-
-\section{Memory Management \& String Garbage Collection}
-To maximize usable RAM on the 48\,KB PMD 85-3:
-\begin{itemize}
-  \item \textbf{Dynamic File Buffers \& \kw{PAINT} Stack:} The three 176-byte CP/M file slots (528\,B) are allocated below the stack at startup, and \kw{PAINT} dynamically borrows up to 384\,B from the free gap between variables and strings (0\,B static overhead in \code{.COM} binaries).
-  \item \textbf{Automatic Mark-Compact String Garbage Collector (\code{RT\_STR\_GC}):} Both \code{GBASIC.COM} and compiled \code{.COM} programs include an overlap-safe, zero-scratch-RAM high-water string compactor. Whenever string allocation reaches \code{STR\_LIMIT} (or when the program evaluates \kw{FRE("")}), all live string scalars, 1D/2D string arrays, and substring slices (\kw{LEFT\$}, \kw{MID\$}, \kw{RIGHT\$}) are compacted upward while preserving \kw{FIELD} random-access buffer bindings and string literals.
-\end{itemize}
-
-\begin{warnbox}[CP/M 2.2 / MIKROS 2.2 Filenames and Underscores (\code{\_})]
-Both \code{GBASIC.COM} and \code{GBASC.COM} parse raw command-line arguments from \code{0080H}, so they can open files containing underscores (e.g., \code{C:MY\_PROG.BAS}). However, the standard CP/M 2.2 / MIKROS 2.2 CCP treats underscore (\code{5FH}) as a filename delimiter and cannot execute or \code{ERA} any \code{.COM} file containing \code{\_}. Always use standard 8.3 alphanumeric filenames without underscores (such as \code{DEMOGFX.BAS} and \code{DONKEY.BAS}) for compiled programs.
-\end{warnbox}
-
-% ============================================================================
-\chapter{Interactive Environment (\code{GBASIC.COM})}
-% ============================================================================
-
-\section{Starting and Exiting \code{GBASIC.COM}}
-From the MIKROS 2.2 prompt:
-\begin{lstlisting}
-A>GBASIC                  ' Start interactive REPL (shows Bytes free & Ok)
-A>GBASIC DEMOGFX.BAS      ' Load and immediately run DEMOGFX.BAS
-\end{lstlisting}
-At the \code{Ok} prompt, enter numbered lines (\code{0..65529}) to store/replace program lines, enter a bare line number to delete a line, or type any statement without a line number to execute it immediately in direct mode. Press \textbf{Ctrl-C} during execution to break back to \code{Ok}, and type \kw{SYSTEM} to return to MIKROS 2.2.
-
-\section{Program Management \& CP/M Commands}
-All range commands (\kw{LIST}, \kw{LLIST}, \kw{DELETE}, \kw{EDIT}, \kw{AUTO}) accept a period (\code{.}) to denote the \textbf{current line} (the last line entered, edited, listed, or where an error occurred).
-
-\begin{longtable}{>{\ttfamily\bfseries}p{4.6cm} p{10.6cm}}
-\toprule
-\normalfont\textbf{Command} & \textbf{Description} \\
-\midrule
-\endhead
-NEW & Closes open files, erases the program in memory, clears all variables/arrays, and resets \kw{OPTION BASE}, \kw{TRON}, and \kw{DEF USR}. \\
-RUN [\argp{line}] & Clears variables, closes open data files, and begins execution at the first line or \argp{line}. \\
-RUN "\argp{file}" [, R] & Loads ASCII BASIC file (default \code{.BAS}) from CP/M disk and runs it. With \code{, R}, open data files remain open. \\
-LIST [\argp{start}][-\argp{end}] & Lists program lines to the console (e.g., \code{LIST}, \code{LIST 100}, \code{LIST 10-50}, \code{LIST -40}, \code{LIST 100-}, \code{LIST .}). \\
-LLIST [\argp{start}][-\argp{end}] & Same as \kw{LIST}, directed to the CP/M line printer (BDOS 5). \\
-DELETE [\argp{start}][-\argp{end}] & Deletes a line or range of lines (e.g., \code{DELETE 40}, \code{DELETE 40-100}, \code{DELETE -40}, \code{DELETE .}). \\
-AUTO [\argp{start}][,\argp{inc}] & Generates automatic line numbers (default \code{10, 10}; accepts \code{.} for \argp{start}). Displays \code{*} before existing lines. Press \textbf{Ctrl-C} to exit back to \code{Ok}. \\
-RENUM [\argp{new}][,[\argp{old}][,\argp{inc}]] & Two-phase renumberer (defaults \code{10, 0, 10}). Automatically updates all line targets in \kw{GOTO}, \kw{GOSUB}, \kw{THEN}, \kw{ELSE}, \kw{ON...GOTO/GOSUB}, \kw{RESTORE}, \kw{RESUME}, and \kw{ERL=}. Warns on undefined targets. \\
-EDIT \argp{line} \textbar\ . & Enters the MBASIC-80 single-line editor on \argp{line} or current line \code{.} (see Section~\ref{sec:edit}). \\
-LOAD "\argp{file}" [, R] & Loads an ASCII \code{.BAS} file from CP/M disk. With \code{, R}, runs immediately without closing open data files. \\
-SAVE "\argp{file}" [, A] & Saves the current program as plain CP/M ASCII text (CR/LF, \code{1AH}-padded). \code{, A} is accepted for MBASIC-80 compatibility. \\
-MERGE "\argp{file}" & Merges ASCII lines from disk into the current program without clearing existing lines (duplicate line numbers overwrite). \\
-FILES ["\argp{mask}"] & Lists CP/M directory entries matching \argp{mask} (default \code{"*.*"}, supports \code{*} and \code{?}). \\
-KILL "\argp{file}" & Deletes a CP/M file (default extension \code{.BAS} if omitted in \code{GBASIC.COM}). \\
-NAME "\argp{old}" AS "\argp{new}" & Renames a CP/M file via BDOS 23 (errors if \argp{new} already exists). \\
-RESET & Closes all open BASIC data files and calls CP/M BDOS 13 (Reset Disk System) before swapping disks. \\
-CONT & Resumes execution after \kw{STOP} or \textbf{Ctrl-C} break. \\
-SYSTEM & Closes all open data files and performs a CP/M warm boot (\code{0000H}). \\
-\bottomrule
-\end{longtable}
-
-\section{Single-Line Editor (\kw{EDIT})}
-\label{sec:edit}
-GRAFBAS implements all 14 Microsoft BASIC-80 \kw{EDIT} subcommands. Many commands accept an optional decimal repeat count \argp{i} (default 1) typed immediately before the command letter.
-
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l X}
-\toprule
-\normalfont\textbf{Subcommand} & \textbf{Action} \\
-\midrule
-{[}\argp{i}{]}Space & Move cursor right \argp{i} characters, echoing each character. \\
-{[}\argp{i}{]}BS / DEL & Move cursor left \argp{i} characters (non-destructive). \\
-I\argp{text}<ESC|CR> & Insert \argp{text} at cursor position until \textbf{ESC} (return to command mode) or \textbf{CR} (save \& exit). \\
-X\argp{text}<ESC|CR> & Move to end of line and enter Insert mode to extend the line. \\
-{[}\argp{i}{]}D & Delete \argp{i} characters at cursor (echoed inside \code{\textbackslash...\textbackslash}). \\
-H\argp{text}<ESC|CR> & Hack: delete from cursor to end of line and enter Insert mode. \\
-{[}\argp{i}{]}S\argp{ch} & Search forward for the \argp{i}-th occurrence of character \argp{ch}. \\
-{[}\argp{i}{]}K\argp{ch} & Kill (delete) characters forward up to the \argp{i}-th occurrence of \argp{ch}. \\
-{[}\argp{i}{]}C\argp{chars} & Change (overwrite) the next \argp{i} characters in-place. \\
-L & List the rest of the line and restart editing at column 0. \\
-A & Abort changes: restore original line and restart at column 0. \\
-E & Save changes and exit \kw{EDIT} quietly (without printing remainder of line). \\
-Q & Quit \kw{EDIT} without saving changes. \\
-<CR> & Print remainder of line, save changes, and return to \code{Ok}. \\
-\bottomrule
-\end{tabularx}
-\caption{MBASIC-80 \kw{EDIT} subcommands supported in \code{GBASIC.COM}.}
-\end{table}
-
-% ============================================================================
-\chapter{Language Fundamentals}
-% ============================================================================
-
-\section{Data Types \& Literals}
-\begin{itemize}
-  \item \textbf{Integer (\code{\%}, 2 bytes):} 16-bit signed two's complement, range $-32768$ to $+32767$. Uses fast native 8080 arithmetic.
-  \item \textbf{Single-Precision Float (\code{!}, 4 bytes, default):} Authentic \textbf{MBF32} (Microsoft Binary Format: 8-bit biased-128 exponent + 24-bit mantissa with sign bit, $\approx 7$ significant digits, range $\pm 2.9\times 10^{-39}$ to $\pm 1.7\times 10^{38}$).
-  \item \textbf{String (\code{\$}, 4-byte descriptor + pool bytes):} Variable-length strings of 0 to 255 characters stored in the garbage-collected string pool.
-\end{itemize}
-
-Default types by starting letter are controlled with \kw{DEFINT}, \kw{DEFSNG}, and \kw{DEFSTR} (e.g., \code{DEFINT I-N: DEFSTR S}). Integer literals may be written in decimal, hexadecimal (\code{\&H1A0F}), or octal (\code{\&O77} or \code{\&77}). Float literals support decimal points and \code{E} exponents (\code{3.14159}, \code{1.5E-3}).
-
-\section{Variables \& Arrays}
-Variable names begin with a letter and may include letters, digits, and underscores (up to 16 significant characters in \code{GBASIC.COM}, 12 in \code{GBASC.COM}), followed by an optional type suffix (\code{\%}, \code{!}, \code{\$}). Arrays support 1 or 2 dimensions via \kw{DIM}:
-\begin{lstlisting}
-OPTION BASE 1             ' Set minimum array subscript to 0 (default) or 1
-DIM A(50), M%(10, 10), NAMES$(20)
-ERASE M%, NAMES$          ' Free arrays (interpreter)
-\end{lstlisting}
-Un-dimensioned arrays automatically default to maximum subscript 10 (11 elements under \code{OPTION BASE 0}).
-
-\section{Operator Precedence}
-From highest precedence (evaluated first) to lowest:
-
-\begin{table}[H]
-\centering
-\begin{tabular}{c l l}
-\toprule
-\textbf{Level} & \textbf{Operators} & \textbf{Notes} \\
-\midrule
-1 & \code{( ... )} & Parenthesized expressions \\
-2 & \code{\^{}} & Exponentiation (right-associative, float) \\
-3 & \code{-} (unary), \code{+} (unary) & Unary negation / sign \\
-4 & \code{*}, \code{/} & Multiplication, floating-point division \\
-5 & \code{\textbackslash} & Integer division (16-bit signed) \\
-6 & \kw{MOD} & Integer modulo remainder \\
-7 & \code{+}, \code{-} & Addition / string concatenation (\code{+}), subtraction \\
-8 & \code{=}, \code{<>}, \code{<}, \code{>}, \code{<=}, \code{>=} & Relational (returns \code{-1} for true, \code{0} for false) \\
-9 & \kw{NOT} & 16-bit bitwise/logical complement \\
-10 & \kw{AND} & 16-bit bitwise/logical AND \\
-11 & \kw{OR}, \kw{XOR} & 16-bit bitwise/logical OR, exclusive-OR \\
-12 & \kw{EQV} & 16-bit equivalence: $\sim(a \oplus b)$ \\
-13 & \kw{IMP} & 16-bit implication: $(\sim a) \mid b$ \\
-\bottomrule
-\end{tabular}
-\caption{GRAFBAS operator precedence hierarchy (matching MBASIC-80).}
-\end{table}
-
-% ============================================================================
-\chapter{Statements Reference}
-% ============================================================================
-
-\section{Control Flow}
-\begin{itemize}
-  \item \kw{IF} \argp{cond} \kw{THEN} \{\argp{stmts} \textbar\ \argp{line}\} [\kw{ELSE} \{\argp{stmts} \textbar\ \argp{line}\}]
-  \item \kw{GOTO} \argp{line}, \quad \kw{GOSUB} \argp{line}, \quad \kw{RETURN}
-  \item \kw{ON} \argp{expr} \kw{GOTO} \argp{l1}, \argp{l2}, \dots \quad / \quad \kw{ON} \argp{expr} \kw{GOSUB} \argp{l1}, \argp{l2}, \dots
-  \item \kw{FOR} \argp{var} \code{=} \argp{start} \kw{TO} \argp{end} [\kw{STEP} \argp{step}] \dots\ \kw{NEXT} [\argp{var1}, \argp{var2}, \dots] (both fast integer and MBF32 float loops supported)
-  \item \kw{WHILE} \argp{cond} \dots\ \kw{WEND}
-  \item \kw{END} (closes open files and stops), \quad \kw{STOP} (halts with \code{Break in \argp{line}}, resumable via \kw{CONT})
-  \item \kw{REM} \argp{comment} \quad or \quad \code{'} \argp{comment}
-\end{itemize}
-
-\section{Formatted Output, Printer \& Console}
-\begin{itemize}
-  \item \kw{PRINT} [\argp{item} [\code{;} \textbar\ \code{,}] \dots] (shorthand \code{?}): Outputs numbers (leading space if $\ge 0$, trailing space) and strings. Semicolon suppresses spacing; comma advances to the next 14-column print zone; \kw{TAB(\argp{n})} advances to column \argp{n}; \kw{SPC(\argp{n})} prints \argp{n} spaces.
-  \item \kw{LPRINT} [\argp{item} \dots] / \kw{LPRINT USING} \argp{fmt\$}; \dots: Sends output to the CP/M line printer via BDOS function 5.
-  \item \kw{WRITE} [\argp{expr}, \dots]: Outputs comma-delimited values without numeric padding spaces and wraps strings in double quotes (ideal for generating CSV / \kw{INPUT\#} data).
-  \item \kw{WIDTH} [\kw{LPRINT}] \argp{n}: Sets line width (\code{15..255}; \code{255} = infinite / no auto-wrap). Defaults to \textbf{48} columns on PMD 85-3 console and \textbf{132} columns on \kw{LPRINT}.
-  \item \kw{NULL} \argp{n}: Emits \argp{n} (\code{0..255}) NUL pad bytes after CR/LF on console/printer (never emitted into disk files).
-  \item \kw{SCREEN} \argp{mode}: \code{0} = CP/M BDOS console (default); \code{1} = direct 48$\times$32 PMD 85-3 VRAM text output.
-  \item \kw{LOCATE} \argp{row}, \argp{col}: Positions the text cursor (1-based \argp{row} \code{1..32}, \argp{col} \code{1..48}).
-\end{itemize}
-
-\subsection{\kw{PRINT USING} / \kw{LPRINT USING} / \kw{PRINT \#\argp{n}, USING}}
-Full MBASIC-80 numeric and string formatting engine:
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l X}
-\toprule
-\normalfont\textbf{Specifier} & \textbf{Formatting Behavior} \\
-\midrule
-! & Prints only the first character of the string. \\
-\textbackslash\ \ \ \textbackslash & Prints $2 + n$ characters (where $n$ is the number of spaces between backslashes), space-padded or truncated on the right. \\
-\& & Variable-length string field (prints entire string). \\
-\# & Numeric digit position (leading spaces for unused positions). \\
-. & Decimal point position (rounds to specified fractional digits). \\
-+ & Leading or trailing explicit sign (\code{+} or \code{-}). \\
-- & Trailing minus sign for negative numbers (space if positive). \\
-** & Leading asterisk fill (\code{***12.50}). \\
-\$\$ & Floating dollar sign immediately before the first digit (\code{\$12.50}). \\
-**\$ & Combined asterisk fill + floating dollar sign (\code{**\$12.50}). \\
-, & Comma before decimal point inserts thousands separators (\code{1,234,567.89}). \\
-\^{}\^{}\^{}\^{} & Scientific notation exponent (\code{E+nn} / \code{E-nn}). \\
-\_ & Literal escape: prints the immediately following character verbatim. \\
-\% (output) & Automatically prefixed to numeric output on field overflow. \\
-\bottomrule
-\end{tabularx}
-\caption{\kw{PRINT USING} format specifiers.}
-\end{table}
-
-\section{Input, Data, Assignments \& String Editing}
-\begin{itemize}
-  \item \kw{LET} \argp{lvalue} \code{=} \argp{expr} (\kw{LET} keyword is optional).
-  \item \kw{INPUT} [\code{;}] [\code{"\argp{prompt}"}\{\code{;}\textbar\code{,}\}] \argp{var1} [, \argp{var2} \dots]: Reads console input into scalar variables or array elements (e.g., \code{INPUT A(I)}).
-  \item \kw{LINE INPUT} [\code{"\argp{prompt}"}\{\code{;}\textbar\code{,}\}] \argp{strvar\$}: Reads an entire line including commas/quotes into a string scalar or array element.
-  \item \kw{DATA} \argp{c1}, \argp{c2}, \dots \quad / \quad \kw{READ} \argp{v1}, \argp{v2}, \dots \quad / \quad \kw{RESTORE} [\argp{line}].
-  \item \kw{SWAP} \argp{v1}, \argp{v2}: Swaps two variables or array elements of the same type.
-  \item \kw{CLEAR}: Clears all variables, arrays, and resets stacks/string pool.
-  \item \kw{MID\$}(\argp{s\$}, \argp{start} [, \argp{len}]) \code{=} \argp{expr\$}: Replaces a substring in-place without changing \code{LEN(\argp{s\$})}.
-  \item \kw{LSET} \argp{s\$} \code{=} \argp{expr\$} / \kw{RSET} \argp{s\$} \code{=} \argp{expr\$}: Left- or right-justifies \argp{expr\$} into \argp{s\$}'s existing length. When \argp{s\$} is bound by \kw{FIELD}, writes \emph{directly in-place} into the random-access file buffer!
-\end{itemize}
-
-\section{Error Trapping \& Tracing}
-\begin{itemize}
-  \item \kw{ON ERROR GOTO} \argp{line}: Enables error trapping (\code{0} disables trapping). Inside a handler, \kw{ERR} holds the error code and \kw{ERL} holds the offending line number.
-  \item \kw{ERROR} \argp{n}: Simulates error code \argp{n} (\code{1..254}).
-  \item \kw{RESUME} [\code{0} \textbar\ \kw{NEXT} \textbar\ \argp{line}]: Exits an error handler, resuming at the offending statement (\code{0}/omitted), the next statement (\kw{NEXT}), or \argp{line}.
-  \item \kw{TRON} / \kw{TROFF}: Enables/disables line-number tracing (\code{[10][20]...}). In \code{GBASC.COM}, line hooks are emitted \emph{only} when the program contains \kw{TRON} or \kw{ON ERROR GOTO}, keeping tight compiled loops at full speed.
-\end{itemize}
-
-\section{Hardware, Sound \& Machine-Code Interfacing}
-\begin{itemize}
-  \item \kw{POKE} \argp{addr}, \argp{byte} \quad / \quad \kw{OUT} \argp{port}, \argp{byte} \quad / \quad \kw{WAIT} \argp{port}, \argp{mask} [, \argp{xor}]: Direct Intel 8080 memory and I/O port access. \kw{WAIT} polls \code{(INP(\argp{port}) XOR \argp{xor}) AND \argp{mask}} until nonzero.
-  \item \kw{SOUND} \argp{freq}, \argp{dur}: Drives the PMD 85-3 speaker via 8255 PPI BSR bit \code{PC2} (\code{04H}/\code{05H} $\to$ port \code{0F7H}) without affecting \code{PC4} AllRAM paging. \kw{BEEP} emits a short 880\,Hz tone.
-  \item \kw{PAUSE} \argp{ticks}: Delay loop ($\approx 10$\,ms per tick on a 2\,MHz MHB8080A).
-  \item \kw{RANDOMIZE} [\argp{seed}]: Seeds the pseudo-random number generator used by \kw{RND}.
-  \item \kw{DEF FN}\argp{x}(\argp{param}) \code{=} \argp{expr}: Defines up to 8 single-line user functions (\code{GBASIC.COM}).
-  \item \kw{DEF USR}[\code{0..9}] \code{=} \argp{addr} and \kw{USR}[\code{0..9}](\argp{arg}): Calls an Intel 8080 machine-code routine with type code in \code{A} (\code{2}=int, \code{3}=str, \code{4}=float) and value/pointer in \code{DE}/\code{HL}.
-  \item \kw{CALL} \argp{var} [(\argp{arg1}, \argp{arg2}, \dots)]: Calls machine code at address stored in \argp{var} using the \textbf{Microsoft BASIC-80 Appendix C.4} register convention: pointer to \argp{arg1} in \code{HL}, \argp{arg2} in \code{DE}, and \argp{arg3} in \code{BC} (or for $>3$ arguments, \code{BC} points to a table of remaining argument addresses).
-\end{itemize}
-
-% ============================================================================
-\chapter{PMD 85-3 Direct VideoRAM Graphics \& Blitter}
-% ============================================================================
-
-\section{Display Geometry, Colors \& Drawing Modes}
-The TESLA PMD 85-3 screen is \textbf{288$\times$256 pixels}: 48 visible byte columns (\code{col = 0..47}, 6 horizontal pixels per byte in bits \code{0..5}) by 256 scanlines (\code{y = 0..255}). Bits \code{6..7} of each byte select one of 4 color/brightness attributes (\code{0..3}) shared across those 6 horizontal pixels.
-
-\begin{longtable}{>{\ttfamily\bfseries}p{5.5cm} p{9.7cm}}
-\toprule
-\normalfont\textbf{Statement} & \textbf{Description} \\
-\midrule
-\endhead
-CLS & Fast unrolled clear of all $256 \times 48 = 12,288$ visible VRAM bytes (preserves hidden scratchpad \code{xx30H..xx3FH}). Resets cursors to \code{(0, 0)}. \\
-COLOR \argp{fg} [, \argp{mode}] & Sets foreground attribute \argp{fg} (\code{0..3}) and optional drawing mode: \code{0} = SET (OR pixels), \code{1} = XOR, \code{2} = RESET (erase pixels). \\
-PSET (\argp{x}, \argp{y}) [, \argp{c}] & Plots pixel at \code{(\argp{x}, \argp{y})} (respects \kw{WINDOW}) with active or temporary color \argp{c}. \\
-PRESET (\argp{x}, \argp{y}) & Clears (erases) pixel at \code{(\argp{x}, \argp{y})}. \\
-LINE [(\argp{x1},\argp{y1})]-(\argp{x2},\argp{y2}) [, \argp{c}] [, B\textbar BF] & Bresenham line from \code{(\argp{x1},\argp{y1})} (or last graphics point) to \code{(\argp{x2},\argp{y2})}. Optional \code{B} draws a rectangle; \code{BF} draws a byte-wide filled rectangle. \\
-CIRCLE (\argp{cx}, \argp{cy}), \argp{r} [, \argp{c}] & Fast 8-octant midpoint integer circle. \\
-PAINT (\argp{x}, \argp{y}) [, \argp{c}] & Iterative scanline flood-fill of an enclosed dark region (AllRAM-safe across $Y = 128$, uses dynamic stack borrowed from free string space). \\
-BPLOT \argp{col}, \argp{y}, \argp{s\$} [, \argp{w}] & High-speed native 6-pixel cell blit at byte column \argp{col} (\code{0..47}), scanline \argp{y} (\code{0..255}), width \argp{w} columns (default 1). Each byte in \argp{s\$} writes 6 pixels + 2 color bits directly to VRAM. \\
-GPRINT \argp{col}, \argp{y}, \argp{s\$} & Fast 6$\times$8 bitmap text output at column \argp{col} (\code{0..47}), scanline \argp{y} (\code{0..255}). Safely clips off-screen coordinates without wrapping past \code{FFFFH}. \\
-WINDOW [(\argp{x1},\argp{y1})-(\argp{x2},\argp{y2})] & Enables floating-point world-to-pixel coordinate mapping (bottom = \code{y1}, top = \code{y2}). Without arguments, restores native pixel coordinates \code{0..287} $\times$ \code{0..255}. \\
-\bottomrule
-\end{longtable}
-
-\section{GW-BASIC Software Blitter: \kw{GET} and \kw{PUT}}
-GRAFBAS provides full GW-BASIC-compatible sprite capture and blitting:
-\begin{lstlisting}
-GET (x1, y1)-(x2, y2), array[(idx...)]
-PUT (x, y), array[(idx...)] [, XOR | PSET | PRESET | AND | OR]
-\end{lstlisting}
-Disambiguation from disk file \kw{GET}/\kw{PUT} is automatic: a leading \code{(} selects graphics blitting, while \code{\#} or a file number selects random-access disk I/O.
-
-\subsection{Buffer Format \& Array Sizing}
-The destination/source array must be numeric (\code{\%} integer or \code{!} float, passed either as a bare name \code{S\%} or an indexed slice \code{T\%(10)}). The buffer stores a 4-byte header (\code{width\_px}, \code{height\_px}) followed by \code{height\_px} rows of $\lceil\text{width\_px} / 6\rceil$ packed bytes (bits \code{0..5} = 6 pixels in PMD order, bits \code{6..7} = PMD color attribute):
-\[
-  \text{Bytes required} = 4 + \text{height} \times \left\lceil \frac{\text{width}}{6} \right\rceil, \qquad
-  \text{Integer array \code{DIM S\%(N)}}: N \ge \left\lceil \frac{\text{Bytes}}{2} \right\rceil
-\]
-
-\begin{table}[H]
-\centering
-\begin{tabular}{l r r r}
-\toprule
-\textbf{Sprite Size} & \textbf{Row Bytes} & \textbf{Total Bytes} & \textbf{Recommended \code{DIM}} \\
-\midrule
-12$\times$12 px & 2 B & 28 B & \code{DIM S\%(14)} \\
-24$\times$24 px & 4 B & 100 B & \code{DIM S\%(50)} \\
-36$\times$42 px (\code{DONKEY.BAS} car) & 6 B & 256 B & \code{DIM CAR\%(130)} \\
-42$\times$28 px (\code{DONKEY.BAS} donkey) & 7 B & 200 B & \code{DIM DNK\%(102)} \\
-\bottomrule
-\end{tabular}
-\caption{Sprite array memory requirements for \kw{GET}/\kw{PUT}.}
-\end{table}
-
-\subsection{Raster Operations \& Turbo Aligned Path}
-\begin{itemize}
-  \item \kw{XOR} (default): Toggles destination pixels; drawing twice at the same coordinates restores the background cleanly without flicker.
-  \item \kw{PSET} / \kw{PRESET}: Copies sprite verbatim (or inverted) onto the screen, including color attributes.
-  \item \kw{AND} / \kw{OR}: Bitwise masks or overlays sprite pixels onto the existing screen.
-  \item \textbf{Turbo 6-pixel aligned path:} Whenever \code{x MOD 6 = 0}, \code{width MOD 6 = 0}, and the action is \kw{XOR} or \kw{PSET}, \code{RT\_GPUT} executes a tight 6--7 instruction/byte direct VRAM loop ($\sim$9$\times$ faster than shifted blitting) while preserving all 4 PMD 85-3 colors. For monochrome arcade games free of color attribute clash, draw in \code{COLOR 0, 0} and place lanes/tiles on multiples of 6 pixels.
-\end{itemize}
-
-\section{Real PMD 85-3 Output Gallery}
-All figures below were rendered directly from the 16\,KB PMD 85-3 VideoRAM buffer by natively compiled \code{GBASC.COM} executables.
-
-\begin{figure}[H]
-\centering
-\begin{minipage}[t]{0.47\textwidth}
-  \centering
-  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/sine.png}}
-  \\[3pt]{\sffamily\footnotesize (a) \code{SINE.COM}: \kw{WINDOW} world coordinates \& relative \kw{LINE -(X, Y)}.}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.47\textwidth}
-  \centering
-  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/mandel.png}}
-  \\[3pt]{\sffamily\footnotesize (b) \code{MANDEL.COM}: MBF32 4-color Mandelbrot fractal.}
-\end{minipage}
-\vspace{8pt}
-
-\begin{minipage}[t]{0.47\textwidth}
-  \centering
-  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/donkey_title.png}}
-  \\[3pt]{\sffamily\footnotesize (c) \code{DONKEY.COM} title screen: \kw{GET}/\kw{PUT} B\&W sprites.}
-\end{minipage}\hfill
-\begin{minipage}[t]{0.47\textwidth}
-  \centering
-  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/donkey_game.png}}
-  \\[3pt]{\sffamily\footnotesize (d) \code{DONKEY.COM} gameplay: $\sim$27\,FPS turbo \kw{XOR} blit \& \kw{BPLOT} road.}
-\end{minipage}
-\caption{Native PMD 85-3 VideoRAM screenshots produced by GRAFBAS demos.}
-\end{figure}
-
-% ============================================================================
-\chapter{Disk Data File I/O (CP/M 2.2 / MIKROS 2.2)}
-% ============================================================================
-
-GRAFBAS supports up to \textbf{3 simultaneous open data files} (\code{\#1}--\code{\#3}, matching MBASIC-80's \code{/F:3} default) in both sequential and random-access modes across \code{GBASIC.COM} and \code{GBASC.COM}. Open files are automatically flushed and closed on \kw{END}, \kw{NEW}, \kw{RUN} (preserved with \code{, R}), \kw{RESET}, and \kw{SYSTEM}.
-
-\section{Sequential Files (\code{"I"} and \code{"O"})}
-\begin{lstlisting}
-10 OPEN "O", #1, "SCORES.DAT"
-20 WRITE #1, "ALICE", 1250, 98.5
-30 PRINT #1, USING "BONUS=####.##"; 42.5
-40 CLOSE #1
-50 OPEN "I", #1, "SCORES.DAT"
-60 INPUT #1, N$, SC%, AVG
-70 LINE INPUT #1, L$
-80 PRINT N$; SC%; AVG; " | "; L$; " EOF="; EOF(1)
-90 CLOSE
-\end{lstlisting}
-\begin{itemize}
-  \item \kw{OPEN} \argp{mode\$}, [\code{\#}]\argp{n}, \argp{file\$} [, \argp{reclen}]: Opens \code{"I"} (sequential input), \code{"O"} (sequential output, replaces existing file), or \code{"R"} (random access, opens existing or creates new). Optional \argp{reclen} is \code{1..128} (default 128).
-  \item \kw{PRINT \#\argp{n},} [\kw{USING} \argp{fmt\$};] \dots \quad and \quad \kw{WRITE \#\argp{n},} \dots: Redirects formatted output directly to file \code{\#\argp{n}}. On \kw{CLOSE}, partial CP/M sectors are padded with \code{1AH} (Ctrl-Z).
-  \item \kw{INPUT \#\argp{n},} \argp{v1}, \argp{v2}, \dots: Reads comma/CR/LF-delimited values (supporting quoted strings with embedded commas and array element targets).
-  \item \kw{LINE INPUT \#\argp{n},} \argp{s\$}: Reads an entire text line up to CR/LF or EOF.
-  \item \kw{INPUT\$}(\argp{k}, [\code{\#}]\argp{n}): Reads \argp{k} raw bytes from sequential file \code{\#\argp{n}}.
-  \item \kw{EOF}(\argp{n}): Uses 1-byte lookahead and CP/M \code{1AH} detection; returns \code{-1} immediately after reading the last item/line (or on an empty file), \code{0} otherwise.
-  \item \kw{LOC}(\argp{n}) / \kw{LOF}(\argp{n}): Returns 128-byte sectors read/written (\kw{LOC}) and total file length in 128-byte sectors via CP/M BDOS 35 (\kw{LOF}, computed safely on a scratch FCB so open sequential extents are never disturbed).
-\end{itemize}
-
-\section{Random-Access Files (\code{"R"}, \kw{FIELD}, \kw{GET}, \kw{PUT})}
-Random-access files use native CP/M 2.2 BDOS 33 (\emph{Read Random}) and BDOS 34 (\emph{Write Random}) on 128-byte records (1-based record numbers \code{1..32767}). \kw{FIELD} binds string variables directly into the file's record buffer so \kw{LSET} and \kw{RSET} write \emph{in-place} without allocating heap strings:
-\begin{lstlisting}
-10 OPEN "R", #1, "PLAYERS.DAT", 32
-20 FIELD #1, 16 AS NM$, 2 AS ID$, 4 AS HI$
-30 LSET NM$ = "TESLA" : LSET ID$ = MKI$(101) : LSET HI$ = MKS$(99.5)
-40 PUT #1, 3                ' Write 1-based record #3 (BDOS 34)
-50 GET #1, 3                ' Read record #3 back (BDOS 33)
-60 PRINT NM$; CVI(ID$); CVS(HI$); " LOC="; LOC(1); " LOF="; LOF(1)
-70 CLOSE #1
-\end{lstlisting}
-\begin{notebox}[Random-Access Notes]
-Omitting the record number on \kw{GET \#\argp{n}} or \kw{PUT \#\argp{n}} accesses \code{LOC(\argp{n}) + 1} sequentially. Reading an unwritten record zero-fills the record buffer cleanly. Assigning a \kw{FIELD} variable with normal \code{=} (instead of \kw{LSET}/\kw{RSET}) detaches it from the record buffer, matching Microsoft BASIC-80 behavior.
-\end{notebox}
-
-% ============================================================================
-\chapter{Built-in Functions Reference}
-% ============================================================================
-
-\section{Mathematical Functions}
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l c X}
-\toprule
-\normalfont\textbf{Function} & \textbf{Type} & \textbf{Description} \\
-\midrule
-ABS(\argp{x}) & Num & Absolute value of \argp{x} (preserves int/float). \\
-SGN(\argp{x}) & Int & Sign of \argp{x}: \code{-1} ($<0$), \code{0} ($=0$), or \code{1} ($>0$). \\
-INT(\argp{x}) & Flt & Largest integer $\le \argp{x}$ (floor, e.g., \code{INT(-2.3) = -3}). \\
-FIX(\argp{x}) & Flt & Truncates fractional part toward zero (\code{FIX(-2.3) = -2}). \\
-CINT(\argp{x}) & Int & Rounds \argp{x} to nearest 16-bit signed integer (\code{-32768..32767}). \\
-CSNG(\argp{x}) & Flt & Converts \argp{x} to 32-bit MBF32 single-precision float. \\
-SQR(\argp{x}) & Flt & Square root ($\argp{x} \ge 0$). \\
-SIN(\argp{x}), COS(\argp{x}), TAN(\argp{x}) & Flt & Trigonometric functions (\argp{x} in radians). \\
-ATN(\argp{x}) & Flt & Arctangent in radians, range $(-\pi/2, \pi/2)$. \\
-LOG(\argp{x}), EXP(\argp{x}) & Flt & Natural logarithm ($\ln x$) and exponential ($e^x$). \\
-RND[(\argp{x})] & Flt & Pseudo-random float in $[0, 1)$: $\argp{x}>0$ next, $\argp{x}=0$ repeat last, $\argp{x}<0$ reseed. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\section{String \& Binary Conversion Functions}
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l c X}
-\toprule
-\normalfont\textbf{Function} & \textbf{Type} & \textbf{Description} \\
-\midrule
-LEN(\argp{s\$}) & Int & Length of \argp{s\$} (\code{0..255}). \\
-ASC(\argp{s\$}) & Int & ASCII code (\code{0..255}) of first character of \argp{s\$}. \\
-CHR\$(\argp{n}) & Str & 1-character string with ASCII code \argp{n} (\code{0..255}). \\
-LEFT\$(\argp{s\$}, \argp{n}) & Str & Leftmost \argp{n} characters of \argp{s\$}. \\
-RIGHT\$(\argp{s\$}, \argp{n}) & Str & Rightmost \argp{n} characters of \argp{s\$}. \\
-MID\$(\argp{s\$}, \argp{i} [, \argp{n}]) & Str & Substring starting at 1-based position \argp{i} (length \argp{n} or to end). \\
-INSTR([\argp{i},] \argp{a\$}, \argp{b\$}) & Int & 1-based position of \argp{b\$} in \argp{a\$} starting at \argp{i} (0 if not found). \\
-STR\$(\argp{x}) & Str & Decimal string representation of number \argp{x}. \\
-VAL(\argp{s\$}) & Flt & Numeric value parsed from \argp{s\$}. \\
-HEX\$(\argp{n}) & Str & 4-digit uppercase hexadecimal string of 16-bit integer \argp{n}. \\
-OCT\$(\argp{n}) & Str & Octal string representation of unsigned 16-bit integer \argp{n}. \\
-SPACE\$(\argp{n}) & Str & String of \argp{n} spaces. \\
-STRING\$(\argp{n}, \argp{c}\textbar\argp{s\$}) & Str & String of \argp{n} copies of ASCII code \argp{c} or first char of \argp{s\$}. \\
-INPUT\$(\argp{n} [,[\#]\argp{f}]) & Str & Reads \argp{n} raw bytes from console (no echo) or open file \code{\#\argp{f}}. \\
-MKI\$(\argp{i\%}), MKS\$(\argp{x!}) & Str & Packs 16-bit int (2\,B) or MBF32 float (4\,B) into binary string for \kw{FIELD}. \\
-CVI(\argp{s\$}), CVS(\argp{s\$}) & Int/Flt & Unpacks 2-byte int or 4-byte MBF32 float from binary string. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-\section{File I/O, System \& Graphics Functions}
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{>{\ttfamily\bfseries}l c X}
-\toprule
-\normalfont\textbf{Function} & \textbf{Type} & \textbf{Description} \\
-\midrule
-EOF(\argp{n}) & Int & \code{-1} if sequential file \code{\#\argp{n}} is at end-of-file, \code{0} otherwise. \\
-LOC(\argp{n}) & Int & Sectors read/written (seq) or last 1-based record accessed (random). \\
-LOF(\argp{n}) & Int & File size in 128-byte CP/M sectors (via BDOS 35). \\
-PEEK(\argp{addr}) & Int & Reads byte (\code{0..255}) at \argp{addr} (AllRAM-safe for \code{E000H--FFFFH}). \\
-INP(\argp{port}) & Int & Reads 8080 I/O port (\code{0..255}). \\
-FRE(\argp{x}) & Int & Free RAM bytes; \kw{FRE("")} (string argument) triggers \code{RT\_STR\_GC} first! \\
-POS(\argp{x}), LPOS(\argp{x}) & Int & Current console (\kw{POS}) or line printer (\kw{LPOS}) column (\code{0..255}). \\
-POINT(\argp{x}, \argp{y}) & Int & \code{1} if pixel \code{(\argp{x}, \argp{y})} is lit, \code{0} if dark (AllRAM-safe). \\
-INKEY\$ & Str & Non-blocking key read via CP/M BDOS 6 (\code{""} if no key pressed). \\
-USR[\code{0..9}](\argp{arg}) & Any & Invokes machine-code routine registered via \kw{DEF USR}. \\
-VARPTR(\argp{var}) & Int & Memory address of scalar variable or array element data slot. \\
-ERR, ERL & Int & Last error code and line number inside an \kw{ON ERROR GOTO} handler. \\
-\bottomrule
-\end{tabularx}
-\end{table}
-
-% ============================================================================
-\chapter{Native Intel 8080 Compiler (\code{GBASC.COM})}
-% ============================================================================
-
-\section{Compiling Programs on PMD 85-3 / MIKROS 2.2}
-\code{GBASC.COM} runs natively on the PMD 85-3 and compiles ASCII \code{.BAS} source files directly into standalone CP/M \code{.COM} executables in a single pass with automatic forward-jump and variable backpatching:
-\begin{lstlisting}
-A>GBASC DEMOGFX.BAS              ' Compiles DEMOGFX.BAS -> DEMOGFX.COM
-GBASC 1.0 (PMD 85-3 / MIKROS 2.2 Compiler)
-Compiled 41 lines -> 17837 bytes (.COM), code=1457B vars=42B
-
-A>GBASC C:DONKEY C:GAME          ' Custom output filename (C:GAME.COM)
-A>DONKEY                         ' Run standalone native 8080 .COM directly!
-\end{lstlisting}
-
-\begin{notebox}[Keep \code{GRT.BIN} Accessible]
-At link time, \code{GBASC.COM} streams the runtime library \code{GRT.BIN} from the current drive (falling back automatically to \code{A:GRT.BIN}). Keeping \code{GRT.BIN} on disk reduces \code{GBASC.COM} to just \code{16.3\,KB}, leaving \textbf{$\sim$17\,KB} of free TPA for compiled machine code---enough for large multi-hundred-line programs such as \code{DONKEY.BAS} (154 lines $\to$ 7,496\,B of native 8080 code).
-\end{notebox}
-
-\section{Compiled \code{.COM} Layout \& Performance}
-Every compiled \code{.COM} file has the linear structure:
-\begin{center}\small
-  \code{[0100H: GRT.BIN (16,374 B)]} $\to$ \code{[Native 8080 Code]} $\to$ \code{[Packed DATA]} \\[3pt]
-  $\to$ \code{[GC String Root Table]} $\to$ \code{[Zeroed Static Vars]} $\to$ \code{[Arrays $\uparrow$ \dots\ $\downarrow$ String Pool]}
-\end{center}
-Because \code{GBASC.COM} emits direct Intel 8080 instructions (\code{LHLD}/\code{SHLD}/\code{DAD}/\code{CALL}) with zero runtime tokenization or symbol-table lookup, tight loops execute \textbf{$\sim$54$\times$ faster} than in \code{GBASIC.COM} (e.g., 100-iteration integer sum benchmark: \code{354,855} instructions interpreted vs.\ \code{6,591} instructions compiled).
-
-\clearpage
-\section{Interpreter vs.\ Compiler Compatibility Matrix}
-\begin{table}[H]
-\centering
-\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.8cm} c c >{\raggedright\arraybackslash}X}
-\toprule
-\textbf{Feature Group} & \textbf{\code{GBASIC}} & \textbf{\code{GBASC}} & \textbf{Notes} \\
-\midrule
-Core BASIC, \kw{FOR}/\kw{WHILE}/\kw{IF}/\kw{ON}, MBF32, Math & Yes & Yes & Identical semantics; $\sim$54$\times$ faster compiled \\
-1D/2D Arrays, \kw{OPTION BASE}, \kw{SWAP}, \kw{DATA}/\kw{READ} & Yes & Yes & Array lvalues supported in \kw{INPUT}/\kw{READ}/\kw{SWAP} \\
-\kw{PRINT USING}, \kw{LPRINT}, \kw{WRITE}, \kw{WIDTH}, \kw{NULL} & Yes & Yes & Shared runtime engine \\
-All Graphics, \kw{WINDOW}, \kw{BPLOT}, \kw{GPRINT}, \kw{GET}/\kw{PUT} & Yes & Yes & Turbo aligned \kw{XOR}/\kw{PSET} path in both \\
-Disk Data File I/O (\code{"I"}, \code{"O"}, \code{"R"}, \kw{FIELD}, \kw{KILL}, \kw{NAME}) & Yes & Yes & Up to 3 open files (\code{\#1}--\code{\#3}) \\
-\kw{ON ERROR GOTO}, \kw{ERROR}, \kw{RESUME}, \kw{TRON}/\kw{TROFF} & Yes & Yes & Zero overhead in compiled loops unless used \\
-\kw{DEF USR}, \kw{USR}, \kw{CALL}, \kw{VARPTR}, \kw{POKE}, \kw{OUT}, \kw{WAIT} & Yes & Yes & Full Appendix C.4 \kw{CALL} support \\
-String Garbage Collection (\code{RT\_STR\_GC}, \kw{FRE("")}) & Yes & Yes & Scalars, 1D/2D arrays, slices, \kw{FIELD}-safe \\
-\kw{DEF FN}, \kw{ERASE} & Yes & No & Interpreter-only \\
-Interactive commands (\kw{EDIT}, \kw{AUTO}, \kw{RENUM}, \kw{MERGE}, \kw{LIST}, \kw{FILES}, \kw{LOAD}, \kw{SAVE}, \kw{CONT}) & Yes & No & Direct-mode IDE commands \\
-\bottomrule
-\end{tabularx}
-\caption{Feature compatibility between \code{GBASIC.COM} and \code{GBASC.COM}.}
-\end{table}
-
-% ============================================================================
+% --- APPENDICES ---
 \appendix
-\chapter{Standard MBASIC-80 Error Codes}
-% ============================================================================
-
-GRAFBAS uses standard Microsoft BASIC-80 (Appendix J) error codes. Unhandled errors in \code{GBASIC.COM} print \code{?XX Error [in \argp{line}]}. All codes are trappable via \kw{ON ERROR GOTO} (inspect \kw{ERR} and \kw{ERL}).
-
-\begin{table}[H]
-\centering
-\begin{tabular}{r c l | r c l}
-\toprule
-\textbf{Code} & \textbf{Abbr} & \textbf{Meaning} & \textbf{Code} & \textbf{Abbr} & \textbf{Meaning} \\
-\midrule
-1  & \code{NF} & NEXT without FOR & 18 & \code{UF} & Undefined user function (\kw{FN}) \\
-2  & \code{SN} & Syntax error & 19 & \code{NR} & No \kw{RESUME} \\
-3  & \code{RG} & RETURN without GOSUB & 20 & \code{RE} & \kw{RESUME} without error \\
-4  & \code{OD} & Out of \kw{DATA} & 26 & \code{WH} & \kw{WHILE} without \kw{WEND} \\
-5  & \code{FC} & Illegal function call & 27 & \code{WE} & \kw{WEND} without \kw{WHILE} \\
-6  & \code{OV} & Overflow & 50 & \code{FO} & \kw{FIELD} overflow \\
-7  & \code{OM} & Out of memory & 52 & \code{BN} & Bad file number \\
-8  & \code{UL} & Undefined line number & 53 & \code{FN} & File not found \\
-9  & \code{BS} & Subscript out of range & 54 & \code{FM} & Bad file mode \\
-10 & \code{DD} & Duplicate definition (\kw{DIM}) & 55 & \code{AO} & File already open \\
-11 & \code{/0} & Division by zero & 61 & \code{DF} & Disk full \\
-12 & \code{ID} & Illegal direct & 62 & \code{IE} & Input past end \\
-13 & \code{TM} & Type mismatch & 63 & \code{BR} & Bad record number \\
-14 & \code{OS} & Out of string space & 64 & \code{NM} & Bad file name \\
-15 & \code{LS} & String too long ($>255$) & & & \\
-17 & \code{CN} & Can't continue (\kw{CONT}) & & & \\
-\bottomrule
-\end{tabular}
-\caption{GRAFBAS runtime error codes.}
-\end{table}
-
-% ============================================================================
-\chapter{Included Examples \& PC Build Toolchain}
-% ============================================================================
-
-\section{Included Example Programs (\code{examples/})}
-All examples are compatible with both \code{GBASIC.COM} and \code{GBASC.COM}:
-\begin{itemize}
-  \item \code{demogfx.bas} (\code{DEMOGFX.COM}): 4-color VRAM showcase---filled bars, concentric circles crossing $Y=128$ (AllRAM safe), flood-filled \kw{PAINT}, trigonometric star, \kw{BPLOT} sprites, and \kw{GPRINT}.
-  \item \code{donkey.bas} (\code{DONKEY.COM}): Monochrome B\&W PMD 85-3 port of the 1981 IBM PC classic \code{DONKEY.BAS} using \kw{GET}/\kw{PUT} turbo \kw{XOR} sprites, single-pass \kw{BPLOT} scrolling road, \kw{INKEY\$} lane switching, climb-to-top winning state, and 8255 \kw{SOUND} effects ($\sim$27\,FPS compiled).
-  \item \code{sine.bas} (\code{SINE.COM}): Real-valued sine wave plotted with \kw{WINDOW} and relative \kw{LINE -(X, Y)}.
-  \item \code{mandel.bas} (\code{MANDEL.COM}): 4-color Mandelbrot fractal exercising MBF32 arithmetic.
-  \item \code{bench.bas} (\code{BENCH.COM}): Interpreter vs.\ compiled native 8080 loop speed benchmark.
-\end{itemize}
-
-\section{Building \& Testing on Linux}
-The repository includes a pure-Python two-pass Intel 8080 cross-assembler (\code{tools/asm8080.py}) and a cycle/hardware-accurate PMD 85-3 + MIKROS 2.2 simulator (\code{tools/pmd\_sim.py}) with PNG VRAM export:
-\begin{lstlisting}
-make all       # Assemble build/GBASIC.COM, build/GRT.BIN, build/GBASC.COM
-make test      # Run full 34-test automated suite (asm, math, gfx, interp, compiler)
-make demos     # Natively compile & run all demos inside PMD 85-3 simulator
-make manual    # Build docs/GRAFBAS_Manual.pdf from docs/grafbas_manual.tex
-\end{lstlisting}
+\input{chapters/app_all}
 
 \end{document}

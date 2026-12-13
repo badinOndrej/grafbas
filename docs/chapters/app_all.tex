@@ -1,0 +1,106 @@
+% ============================================================================
+\chapter{Standard MBASIC-80 Runtime Error Codes}
+\label{app:errors}
+% ============================================================================
+
+GRAFBAS implements standard Microsoft BASIC-80 (Appendix J) error codes. Unhandled errors in \code{GBASIC.COM} display \code{?XX Error [in \argp{line}]} and return to \code{Ok}. All runtime errors can be trapped with \kw{ON ERROR GOTO \argp{line}}, inspected via \kw{ERR} and \kw{ERL}, and recovered with \kw{RESUME}.
+
+\begin{longtable}{r c p{4.0cm} p{8.4cm}}
+\toprule
+\textbf{Code} & \textbf{Abbr} & \textbf{Message} & \textbf{Common Causes \& Recovery} \\
+\midrule
+\endhead
+1  & \code{NF} & NEXT without FOR & \kw{NEXT} encountered with no matching active \kw{FOR} loop (or wrong nesting order). \\
+2  & \code{SN} & Syntax error & Misspelled keyword, unmatched parentheses, missing comma, or malformed statement. \\
+3  & \code{RG} & RETURN without GOSUB & \kw{RETURN} executed with empty call stack (check fall-through into subroutine). \\
+4  & \code{OD} & Out of DATA & \kw{READ} attempted after all \kw{DATA} constants were consumed; use \kw{RESTORE}. \\
+5  & \code{FC} & Illegal function call & Argument out of domain (e.g., \code{SQR(-1)}, \code{LOG(0)}, \code{ASC("")}, \code{CHR\$(300)}, undefined \kw{USR}). \\
+6  & \code{OV} & Overflow & Result exceeds MBF32 range ($\pm 1.7\times 10^{38}$) or \kw{CINT} range ($-32768..32767$). \\
+7  & \code{OM} & Out of memory & Program, variables, arrays, or stack exhausted available TPA RAM. \\
+8  & \code{UL} & Undefined line number & Target line in \kw{GOTO}/\kw{GOSUB}/\kw{THEN}/\kw{RESTORE}/\kw{RESUME} does not exist. \\
+9  & \code{BS} & Subscript out of range & Array index $< \text{OPTION BASE}$ or $>$ \kw{DIM} upper bound (default 10). \\
+10 & \code{DD} & Duplicate definition & \kw{DIM} executed twice on the same array (use \kw{ERASE} or \kw{CLEAR} first). \\
+11 & \code{/0} & Division by zero & Denominator evaluated to 0 in \code{/}, \code{\textbackslash}, \kw{MOD}, or \kw{TAN} pole. \\
+12 & \code{ID} & Illegal direct & Statement valid only in deferred program mode (e.g., \kw{INPUT}, \kw{DEF FN}) run at \code{Ok}. \\
+13 & \code{TM} & Type mismatch & String assigned to numeric variable, numeric to string, or mismatched \kw{SWAP} types. \\
+14 & \code{OS} & Out of string space & String pool still full even after automatic \code{RT\_STR\_GC} compaction. \\
+15 & \code{LS} & String too long & String concatenation (\code{+}) exceeded 255-byte maximum string length. \\
+17 & \code{CN} & Can't continue & \kw{CONT} issued after editing program or before any \kw{STOP}/Ctrl-C break. \\
+18 & \code{UF} & Undefined user function & \kw{FN\argp{x}} called before matching \kw{DEF FN\argp{x}} was executed. \\
+19 & \code{NR} & No RESUME & End of program reached inside an \kw{ON ERROR GOTO} handler without \kw{RESUME}. \\
+20 & \code{RE} & RESUME without error & \kw{RESUME} executed when no error is being handled. \\
+26 & \code{WH} & WHILE without WEND & \kw{WHILE} condition false and no matching \kw{WEND} found before end of program. \\
+27 & \code{WE} & WEND without WHILE & \kw{WEND} encountered with no active \kw{WHILE} loop on stack. \\
+50 & \code{FO} & FIELD overflow & Sum of \kw{FIELD} widths exceeds the random file's record length (max 128). \\
+52 & \code{BN} & Bad file number & File number outside \code{1..3} or file slot is not currently open. \\
+53 & \code{FN} & File not found & Target file missing in \code{OPEN "I"}, \kw{LOAD}, \kw{MERGE}, \kw{KILL}, or \kw{NAME}. \\
+54 & \code{FM} & Bad file mode & Invalid mode string in \kw{OPEN}, or \kw{INPUT\#}/\kw{PRINT\#} used on wrong mode. \\
+55 & \code{AO} & File already open & \kw{OPEN} attempted on an already-open slot, or \kw{NAME} destination already exists. \\
+61 & \code{DF} & Disk full & CP/M BDOS returned directory-full or disk-full error while writing. \\
+62 & \code{IE} & Input past end & \kw{INPUT\#}, \kw{LINE INPUT\#}, or \kw{INPUT\$} read past EOF; guard with \code{WHILE NOT EOF(n)}. \\
+63 & \code{BR} & Bad record number & Record number $\le 0$ or $> 32767$ on random-access \kw{GET}/\kw{PUT}. \\
+64 & \code{NM} & Bad file name & Empty or malformed CP/M 8.3 filename string. \\
+\bottomrule
+\end{longtable}
+
+% ============================================================================
+\chapter{MIKROS 2.2 Console Codes \& PMD 85-3 Character Set}
+\label{app:charset}
+% ============================================================================
+
+\section{MIKROS 2.2 \code{CONOUT} Control Codes}
+When printing in \kw{SCREEN 0} (MIKROS 2.2 BDOS console), you can emit MIKROS terminal control bytes via \kw{CHR\$}:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{c c l | c c l}
+\toprule
+\textbf{Hex} & \textbf{Dec} & \textbf{MIKROS Function} & \textbf{Hex} & \textbf{Dec} & \textbf{MIKROS Function} \\
+\midrule
+\code{01H} & 1  & \code{ATTR0}: Text color 0 & \code{0FH} & 15 & \code{UP}: Cursor up \\
+\code{02H}--\code{04H} & 2--4 & \code{ATTR1..3}: Text colors 1--3 & \code{1AH} & 26 & \code{NORM}: Normal (non-inverse) text \\
+\code{07H} & 7  & \code{BELL}: Audible beep & \code{1BH} & 27 & \code{ESC}: Cursor pos (\code{row+32, col+32}) \\
+\code{08H} & 8  & \code{LEFT}: Cursor left & \code{1CH} & 28 & \code{CLRL}: Delete current line (scroll up) \\
+\code{09H} & 9  & \code{HTAB}: Horizontal tab (8 cols) & \code{1DH} & 29 & \code{INV}: Toggle inverse video \\
+\code{0AH} & 10 & \code{DOWN}: Cursor down (LF) & \code{1EH} & 30 & \code{HOME}: Cursor to top-left \\
+\code{0DH} & 13 & \code{CR}: Carriage return & \code{1FH} & 31 & \code{CLS}: Clear all 256 scanlines + HOME \\
+\code{0EH} & 14 & \code{RIGHT}: Cursor right & & & \\
+\bottomrule
+\end{tabular}
+\caption{MIKROS 2.2 \code{CONOUT} control codes usable with \kw{PRINT CHR\$(n);}.}
+\end{table}
+
+\section{Built-in 6\texorpdfstring{$\times$}{x}8 \kw{GPRINT} / \kw{SCREEN 1} Character Set (ASCII 32--127)}
+GRAFBAS includes a packed 7-row-per-glyph 6$\times$8 bitmap font (matching PMD 85-3 glyphs, including slashed zero \code{0} and PMD-style \code{\&} and \code{1}) covering printable ASCII \code{20H..7FH}:
+\begin{lstlisting}
+20H (32):   ! " # $ % & ' ( ) * + , - . /
+30H (48): 0 1 2 3 4 5 6 7 8 9 : ; < = > ?
+40H (64): @ A B C D E F G H I J K L M N O
+50H (80): P Q R S T U V W X Y Z [ \ ] ^ _
+60H (96): ` a b c d e f g h i j k l m n o
+70H(112): p q r s t u v w x y z { | } ~ [block 7FH]
+\end{lstlisting}
+
+% ============================================================================
+\chapter{Included Examples \& Linux Build Toolchain}
+\label{app:toolchain}
+% ============================================================================
+
+\section{Included Example Programs (\code{examples/})}
+All example programs run directly in \code{GBASIC.COM} and compile cleanly with \code{GBASC.COM}:
+\begin{itemize}
+  \item \textbf{\code{demogfx.bas} (\code{DEMOGFX.COM}):} Full 4-color VRAM showcase---filled color bars, concentric circles crossing $Y = 128$ (AllRAM safe), byte-accelerated \kw{PAINT} flood fills, trigonometric star, \kw{BPLOT} sprites, and \kw{GPRINT}.
+  \item \textbf{\code{donkey.bas} (\code{DONKEY.COM}):} Monochrome B\&W PMD 85-3 port of the 1981 IBM PC classic \code{DONKEY.BAS} using turbo 6-pixel aligned \kw{GET}/\kw{PUT} \kw{XOR} sprites, single-pass \kw{BPLOT} scrolling road, \kw{INKEY\$} lane switching, climb-to-top winning state, and 8255 \kw{SOUND} effects ($\sim$27\,FPS compiled).
+  \item \textbf{\code{sine.bas} (\code{SINE.COM}):} Real-valued sine and cosine waveforms plotted via \kw{WINDOW} and relative \kw{LINE -(X, Y)}.
+  \item \textbf{\code{mandel.bas} (\code{MANDEL.COM}):} 4-color Mandelbrot set exercising 32-bit MBF32 floating-point math across the full 288$\times$256 display.
+  \item \textbf{\code{bench.bas} (\code{BENCH.COM}):} Interpreter vs.\ natively compiled Intel 8080 loop benchmark ($\sim$53$\times$ speedup).
+\end{itemize}
+
+\section{Building, Testing \& Simulating on Linux}
+The repository includes a pure-Python two-pass Intel 8080 cross-assembler (\code{tools/asm8080.py}) and a hardware-accurate TESLA PMD 85-3 + MIKROS 2.2 simulator (\code{tools/pmd\_sim.py}) supporting AllRAM \code{PC4} ROM/VRAM paging, 8255 BSR speaker/LED state, CP/M 2.2 BDOS 0--35 (including random-access BDOS 33--35), MIKROS \code{1FH} cursor emulation, and 288$\times$256 PNG framebuffer export:
+\begin{lstlisting}
+make all       # Assemble build/GBASIC.COM, build/GRT.BIN, build/GBASC.COM
+make test      # Run full 38-test suite (asm, math, gfx, interpreter, compiler)
+make demos     # Natively compile & run all demos inside PMD 85-3 simulator
+make manual    # Build docs/GRAFBAS_Manual.pdf from docs/grafbas_manual.tex
+\end{lstlisting}

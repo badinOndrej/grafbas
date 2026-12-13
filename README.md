@@ -6,7 +6,7 @@ Projekt obsahuje:
 1. **`GBASIC.COM`** – interaktivní interpret jazyka BASIC (dialekt typu **MBASIC-80 / GW-BASIC**) s přímým ukládáním/načítáním ASCII `.BAS` souborů přes CP/M 2.2 BDOS a rychlou přímou grafikou do videopaměti PMD 85-3.
 2. **`GBASC.COM` + `GRT.BIN`** – **nativní kompilátor** běžící přímo na PMD 85-3 pod MIKROS 2.2, který překládá zdrojové `.BAS` soubory přímo do samostatně spustitelných nativních `.COM` programů ve strojovém kódu Intel 8080 (běhovou knihovnu `GRT.BIN` při linkování proudově připojuje z disku, takže samotný kompilátor zabírá jen ~16 KB RAM a ponechává přes 17 KB pro překládaný kód).
 3. **`tools/asm8080.py` a `tools/pmd_sim.py`** – vlastní čistý dvoupřechodový cross-assembler pro Intel 8080 a hardwarový simulátor PMD 85-3 + MIKROS 2.2 (včetně emulace překryvu Monitor ROM / VideoRAM na `E000H–FFFFH` přes `PC4` obvodu 8255 a exportu obrazovky 288×256 do PNG).
-4. **`docs/GRAFBAS_Manual.pdf`** – kompletní referenční příručka v angličtině (22 stran, generovaná přes `make manual` ze zdrojového LaTeXu `docs/grafbas_manual.tex` s reálnými snímky VideoRAM).
+4. **`docs/GRAFBAS_Manual.pdf`** – kompletní referenční příručka v angličtině (47 stran, A–Z reference všech příkazů a funkcí, grafika/blitter, diskové I/O, kompilátor i rozhraní strojového kódu 8080; generovaná přes `make manual` z `docs/grafbas_manual.tex`).
 
 ---
 
@@ -21,7 +21,7 @@ Vestavěný MONITOR v PMD 85-3 (`E000H–FFFFH`) nabízí základní podprogramy
   - Rutiny `GFX_ENTER_VRAM` / `GFX_LEAVE_VRAM` bezpečně uloží stav bitu `PC4` systémového obvodu 8255 (`0F6H`), přepnou do režimu AllRAM pomocí BSR (`08H -> OUT 0F7H`) jednou na začátku grafické operace a po skončení obnoví původní stav (`09H -> OUT 0F7H`).
 - **Ochrana systémového zápisníku MONITORu / MIKROSu:**
   - Každý řádek VideoRAM má 48 viditelných bajtů (`xx00H..xx2FH`) a 16 skrytých bajtů (`xx30H..xx3FH`), kde sídlí proměnné MONITORu a systému (`C030H–C1FFH`).
-  - `CLS` maže výhradně 48 viditelných bajtů na řádek (rozbalená smyčka po 8 bajtech) a skryté systémové bajty nikdy nepoškodí.
+  - `CLS` maže obrazovku přes terminálovou sekvenci MIKROS 2.2 / MONITORu (`BDOS 9`: `01H 1AH 1FH '$'`), čímž vyčistí všech 256 řádků bez poškození skrytých bajtů a čistě vrátí kurzor MIKROSu na počátek bez „přilepených“ kurzorových artefaktů.
 - **Rychlé grafické algoritmy:**
   - **Bresenhamův celočíselný algoritmus** pro `LINE` + speciální bajtový rychlý režim pro vodorovné úsečky a vyplněné obdélníky `LINE ..., BF` (**6 pixelů jedním zápisem do paměti**).
   - **Midpoint algoritmus** pro kružnice `CIRCLE` (8násobná symetrie).

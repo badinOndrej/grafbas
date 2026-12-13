@@ -1705,6 +1705,8 @@ CG_STMT:
     JZ CG_GET
     CPI XTOK_PUT
     JZ CG_PUT
+    CPI XTOK_KEYBEEP
+    JZ CG_KEYBEEP
     JMP CERR_SYN
 .CHK_CSTMT:
     CPI TOK_LAST_STMT + 1
@@ -2924,6 +2926,61 @@ CG_SOUND:
 
 CG_BEEP:
     LXI H, R_RT_BEEP
+    JMP EMIT_CALL
+
+; KEYBEEP [ON | OFF | expr]  (no arg = toggle PMD 85-3 keyboard click via PC2)
+CG_KEYBEEP:
+    CALL C_SKIP_SP
+    ORA A
+    JZ .TOG
+    CPI ':'
+    JZ .TOG
+    CPI TOK_ELSE
+    JZ .TOG
+    CPI TOK_ON
+    JNZ .CHK_OFF
+    INX H
+    SHLD C_TXTPTR
+    MVI A, 3EH                  ; MVI A, 1
+    CALL EMIT_B
+    MVI A, 1
+    CALL EMIT_B
+    LXI H, R_RT_KEYBEEP_SET
+    JMP EMIT_CALL
+.CHK_OFF:
+    CPI 'O'
+    JNZ .EXPR
+    PUSH H
+    INX H
+    MOV A, M
+    CPI 'F'
+    JNZ .NO_OFF
+    INX H
+    MOV A, M
+    CPI 'F'
+    JNZ .NO_OFF
+    INX H
+    MOV A, M
+    CALL IS_IDENT_CHAR
+    JC .NO_OFF
+    POP D
+    SHLD C_TXTPTR
+    MVI A, 0AFH                 ; XRA A
+    CALL EMIT_B
+    LXI H, R_RT_KEYBEEP_SET
+    JMP EMIT_CALL
+.NO_OFF:
+    POP H
+.EXPR:
+    CALL CG_INT                 ; HL = int value
+    MVI A, 7CH                  ; MOV A, H
+    CALL EMIT_B
+    MVI A, 0B5H                 ; ORA L
+    CALL EMIT_B
+    LXI H, R_RT_KEYBEEP_SET
+    JMP EMIT_CALL
+.TOG:
+    LXI H, R_RT_KEYBEEP_TOG
     JMP EMIT_CALL
 
 CG_PAUSE:

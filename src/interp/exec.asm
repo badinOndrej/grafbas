@@ -239,6 +239,7 @@ XSTMT_DISPATCH:
     DW STMT_NULL, STMT_NAME, ERR_SN, STMT_RESET                 ; NULL, NAME, AS, RESET
     DW STMT_OPEN, STMT_CLOSE, STMT_FIELD, STMT_GET              ; OPEN, CLOSE, FIELD, GET
     DW STMT_PUT, ERR_SN, ERR_SN, ERR_SN                         ; PUT, EOF, LOC, LOF
+    DW STMT_KEYBEEP                                             ; KEYBEEP
 
 ; ----------------------------------------------------------------------------
 ; REM / DATA (skip to end of line / next ':')
@@ -2007,6 +2008,50 @@ STMT_SOUND:
 
 STMT_BEEP:
     JMP RT_BEEP
+
+; KEYBEEP [ON | OFF | expr]  (no arg = toggle PMD 85-3 keyboard click via PC2)
+STMT_KEYBEEP:
+    CALL SKIP_SP
+    ORA A
+    JZ RT_KEYBEEP_TOG
+    CPI ':'
+    JZ RT_KEYBEEP_TOG
+    CPI TOK_ELSE
+    JZ RT_KEYBEEP_TOG
+    CPI TOK_ON
+    JNZ .KB_CHK_OFF
+    INX H
+    SHLD TXTPTR
+    MVI A, 1
+    JMP RT_KEYBEEP_SET
+.KB_CHK_OFF:
+    ; Check literal keyword "OFF" followed by non-identifier char
+    CPI 'O'
+    JNZ .KB_EXPR
+    PUSH H
+    INX H
+    MOV A, M
+    CPI 'F'
+    JNZ .KB_NO_OFF
+    INX H
+    MOV A, M
+    CPI 'F'
+    JNZ .KB_NO_OFF
+    INX H
+    MOV A, M
+    CALL IS_IDENT_CHAR
+    JC .KB_NO_OFF
+    POP D                       ; Discard saved HL
+    SHLD TXTPTR
+    XRA A
+    JMP RT_KEYBEEP_SET
+.KB_NO_OFF:
+    POP H
+.KB_EXPR:
+    CALL EVAL_INT
+    MOV A, H
+    ORA L
+    JMP RT_KEYBEEP_SET
 
 STMT_PAUSE:
     CALL EVAL_INT

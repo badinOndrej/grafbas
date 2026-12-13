@@ -262,6 +262,8 @@ KW_TABLE:
 
 ; Extended 2-byte keyword table (prefix TOK_EXT_PREFIX = 0FEH + subtoken)
 XKW_TABLE:
+    DB XTOK_KEYBEEP, "KEYBEE", 'P' + 80H
+
     DB XTOK_RENUM,   "RENU", 'M' + 80H
 
     DB XTOK_MERGE,   "MERG", 'E' + 80H

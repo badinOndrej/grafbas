@@ -701,4 +701,5 @@ CMD_KILL:
 ; ----------------------------------------------------------------------------
 CMD_SYSTEM:
     CALL RT_FIO_CLOSE_ALL
+    CALL RT_RESTORE_CUR
     JMP CPM_WBOOT

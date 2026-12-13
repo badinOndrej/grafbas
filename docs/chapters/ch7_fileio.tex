@@ -1,0 +1,83 @@
+% ============================================================================
+\chapter{Disk Data File I/O Guide (CP/M 2.2 / MIKROS 2.2)}
+\label{ch:fileio}
+% ============================================================================
+
+GRAFBAS supports up to \textbf{3 simultaneous open data files} (\code{\#1}, \code{\#2}, \code{\#3}---matching MBASIC-80's standard \code{/F:3} configuration) in both \code{GBASIC.COM} and natively compiled \code{GBASC.COM} executables. Each file slot occupies 176 bytes dynamically allocated below the CPU stack (36-byte CP/M FCB + 128-byte sector/record buffer + 12 bytes of file state).
+
+\section{CP/M 2.2 File Lifecycle \& Automatic Closing}
+Under CP/M 2.2 / MIKROS 2.2, disk files are organized in \textbf{128-byte logical sectors}. GRAFBAS handles all CP/M FCB creation, extent management, \code{1AH} (Ctrl-Z) text padding, and sector flushing automatically. Open files are automatically flushed and closed upon:
+\begin{itemize}
+  \item \kw{CLOSE} (specific slot or all slots), \kw{END}, \kw{NEW}, \kw{RESET}, and \kw{SYSTEM}.
+  \item \kw{RUN} or \kw{LOAD} \emph{without} the \code{, R} option (adding \code{, R} preserves open data files across program chaining).
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Sequential Files (\code{"I"} and \code{"O"})}
+% ----------------------------------------------------------------------------
+
+Sequential files store plain ASCII text lines terminated by CR/LF (\code{0DH 0AH}) and padded at the end of the final 128-byte CP/M sector with \code{1AH}.
+
+\subsection{Writing Structured Data \& Reports}
+Use \kw{WRITE \#\argp{n}} for machine-readable CSV data (automatically quotes strings and separates fields with commas) or \kw{PRINT \#\argp{n}, USING} for aligned human-readable reports:
+\begin{lstlisting}
+10 OPEN "O", #1, "GRADES.DAT"
+20 WRITE #1, "NOVAK, JAN", 95, 91.5
+30 WRITE #1, "SVOBODA", 82, 84.0
+40 CLOSE #1
+50 ' Read all records back using EOF(1) lookahead:
+60 OPEN "I", #1, "GRADES.DAT"
+70 WHILE NOT EOF(1)
+80   INPUT #1, NM$, EXAM%, AVG
+90   PRINT USING "\            \  ###  ###.#"; NM$; EXAM%; AVG
+100 WEND
+110 PRINT "SECTORS READ="; LOC(1); "  FILE SIZE="; LOF(1)
+120 CLOSE #1
+\end{lstlisting}
+
+\subsection{Raw Byte \& Full-Line Reading}
+\begin{itemize}
+  \item \kw{LINE INPUT \#1, L\$} reads an entire line verbatim (preserving commas and quotes) up to CR/LF or EOF.
+  \item \kw{INPUT\$(n, \#1)} reads \argp{n} raw bytes (useful for binary headers or fixed-width text files without delimiters).
+  \item \kw{EOF(1)} performs 1-byte lookahead and detects both physical sector EOF and CP/M \code{1AH} padding, returning \code{-1} immediately when no further bytes remain.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Random-Access Database Files (\code{"R"}, \kw{FIELD}, \kw{GET}, \kw{PUT})}
+% ----------------------------------------------------------------------------
+
+Random-access files use native CP/M 2.2 \textbf{BDOS 33} (\emph{Read Random}) and \textbf{BDOS 34} (\emph{Write Random}) to read or update any 1-based record (\code{1..32767}) in constant time without scanning preceding records.
+
+\subsection{How \kw{FIELD}, \kw{LSET}/\kw{RSET}, and \kw{MKI\$}/\kw{MKS\$} Work Together}
+\begin{enumerate}
+  \item \code{OPEN "R", \#1, "FILE.DAT", reclen} opens an existing file or creates a new one (\argp{reclen} \code{1..128}, default \code{128}).
+  \item \code{FIELD \#1, w1 AS S1\$, w2 AS S2\$, ...} points each string descriptor directly into the file's 128-byte buffer (setting descriptor flag \code{01H}).
+  \item To store numbers compactly inside fixed-width fields, pack integers with \kw{MKI\$} (2 bytes) and floats with \kw{MKS\$} (4 bytes), then copy them into the \kw{FIELD} variables using \kw{LSET} or \kw{RSET}.
+  \item \code{PUT \#1, rec} writes the buffer to disk record \argp{rec}; \code{GET \#1, rec} reads record \argp{rec} back into the buffer, immediately updating every mapped \kw{FIELD} variable!
+  \item Unpack numeric fields back to BASIC values with \kw{CVI} (2 bytes $\to$ int) and \kw{CVS} (4 bytes $\to$ MBF32 float).
+\end{enumerate}
+
+\subsection{Complete Worked Example: High-Score Database}
+\begin{lstlisting}
+10 OPEN "R", #1, "HISCORE.DAT", 22
+20 FIELD #1, 16 AS FNAME$, 2 AS FSCORE$, 4 AS FTIME$
+30 ' Write record #5 directly (creates sparse CP/M record if needed):
+40 LSET FNAME$ = "TESLA PMD 85-3"
+50 LSET FSCORE$ = MKI$(4250)
+60 LSET FTIME$ = MKS$(18.75)
+70 PUT #1, 5
+80 ' Read record #5 back:
+90 GET #1, 5
+100 PRINT "PLAYER: "; FNAME$
+110 PRINT "SCORE : "; CVI(FSCORE$); "  TIME:"; CVS(FTIME$)
+120 PRINT "LAST REC="; LOC(1); "  TOTAL SECTORS="; LOF(1)
+130 CLOSE #1
+\end{lstlisting}
+
+\begin{warnbox}[Common Random-Access Pitfalls]
+\begin{itemize}
+  \item \textbf{Never assign a \kw{FIELD} variable with \code{=}:} Writing \code{FNAME\$ = "ALICE"} replaces the descriptor pointer with a heap string and permanently detaches \code{FNAME\$} from the file buffer! Always use \kw{LSET} or \kw{RSET}.
+  \item \textbf{Reading an unwritten record:} \code{GET \#1, 99} on an unallocated record succeeds and zero-fills the record buffer cleanly (all bytes \code{00H}), so \code{CVI} returns \code{0} and \code{CVS} returns \code{0.0}.
+  \item \textbf{Swapping disks:} Always call \kw{CLOSE} and \kw{RESET} before removing a floppy disk on PMD 32.
+\end{itemize}
+\end{warnbox}

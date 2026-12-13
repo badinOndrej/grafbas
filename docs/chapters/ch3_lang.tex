@@ -1,0 +1,112 @@
+% ============================================================================
+\chapter{Language Fundamentals \& Data Representation}
+% ============================================================================
+
+\section{Program Structure \& Line Format}
+A GRAFBAS program consists of numbered lines (\code{0} through \code{65529}), each up to 126 characters long. Multiple statements may appear on a single line separated by colons (\code{:}). Remarks begin with \kw{REM} or an apostrophe (\code{'}) and continue to the end of the line.
+\begin{lstlisting}
+10 DEFINT I-N : CLS : KEYBEEP OFF   ' Three statements + inline comment
+20 FOR I = 1 TO 10 : PRINT I; : NEXT I
+\end{lstlisting}
+
+% ----------------------------------------------------------------------------
+\section{Data Types \& Internal Binary Layouts}
+% ----------------------------------------------------------------------------
+
+GRAFBAS supports three native data types matching Microsoft BASIC-80 Release 5.0 (single-precision mode):
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{l c c >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Type} & \textbf{Suffix} & \textbf{Slot Size} & \textbf{Range \& Precision} \\
+\midrule
+Integer & \code{\%} & 2 bytes & $-32768$ to $+32767$ (16-bit two's complement, little-endian) \\
+Single Float & \code{!} (default) & 4 bytes & $\pm 2.94 \times 10^{-39}$ to $\pm 1.70 \times 10^{38}$ ($\approx 7.2$ decimal digits, MBF32) \\
+String & \code{\$} & 4 bytes + text & 0 to 255 bytes stored in GC-managed string pool (or \kw{FIELD} buffer) \\
+\bottomrule
+\end{tabularx}
+\caption{GRAFBAS data types and memory footprints.}
+\end{table}
+
+\subsection{32-Bit MBF32 Floating-Point Format (\code{!})}
+GRAFBAS implements authentic \textbf{Microsoft Binary Format (MBF32)} (not IEEE-754) so binary files created with \kw{MKS\$} and read with \kw{CVS} are 100\% byte-compatible with MBASIC-80 and GW-BASIC:
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\footnotesize, cell/.style={draw=Navy, thick, minimum height=0.85cm, align=center}]
+  \node[cell, fill=LightBg, minimum width=2.8cm] (b0) at (0,0) {\textbf{Byte 0} (\code{+0})\\Mantissa bits 0--7};
+  \node[cell, fill=LightBg, minimum width=2.8cm] (b1) at (2.8,0) {\textbf{Byte 1} (\code{+1})\\Mantissa bits 8--15};
+  \node[cell, fill=Teal!15, minimum width=3.1cm] (b2) at (5.75,0) {\textbf{Byte 2} (\code{+2})\\Bit 7: Sign \textbar\ 0--6: Mant 16--22};
+  \node[cell, fill=WarnBg, minimum width=3.0cm] (b3) at (8.8,0) {\textbf{Byte 3} (\code{+3})\\Exponent (bias 128; 0 = zero)};
+\end{tikzpicture}
+\end{center}
+When Byte 3 (\code{exp}) is \code{00H}, the value is exact \code{0.0}. Otherwise, the value is $(-1)^{\text{sign}} \times (0.1\text{mant}_{22..0})_2 \times 2^{\text{exp}-128}$, with an implicit leading \code{1} bit in the normalized mantissa.
+
+\subsection{String Descriptor Layout (\code{\$})}
+Every string scalar variable and every element of a string array occupies a 4-byte descriptor:
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\footnotesize, cell/.style={draw=Navy, thick, minimum height=0.8cm, align=center}]
+  \node[cell, fill=LightBg, minimum width=2.5cm] (s0) at (0,0) {\textbf{Byte 0}: Length\\(\code{0..255})};
+  \node[cell, fill=WarnBg, minimum width=3.1cm] (s1) at (2.8,0) {\textbf{Byte 1}: Flags\\(\code{00H}=normal, \code{01H}=\kw{FIELD})};
+  \node[cell, fill=Teal!15, minimum width=2.5cm] (s2) at (5.6,0) {\textbf{Byte 2}: Ptr Lo\\(data address)};
+  \node[cell, fill=Teal!15, minimum width=2.5cm] (s3) at (8.1,0) {\textbf{Byte 3}: Ptr Hi\\(data address)};
+\end{tikzpicture}
+\end{center}
+When \code{Flags = 01H} (bound by \kw{FIELD}), \kw{LSET} and \kw{RSET} write directly into the random-access file record buffer at \code{Ptr}, and \code{RT\_STR\_GC} leaves the descriptor anchored to that buffer.
+
+% ----------------------------------------------------------------------------
+\section{Constants, Identifiers \& Type Declarations}
+% ----------------------------------------------------------------------------
+
+\begin{itemize}
+  \item \textbf{Integer constants:} Decimal (\code{0}, \code{-32768}, \code{42}), hexadecimal (\code{\&H0} to \code{\&HFFFF}, treated as signed 16-bit two's complement, e.g., \code{\&HFFFF = -1}), and octal (\code{\&O777} or \code{\&777}).
+  \item \textbf{Single-precision constants:} Decimal point or \code{E} exponent (\code{3.14159}, \code{.5}, \code{1.2E-4}, \code{65535!}), or any decimal integer outside $[-32768, 32767]$.
+  \item \textbf{String constants:} 0 to 255 characters enclosed in double quotes (\code{"HELLO"}).
+  \item \textbf{Identifiers:} Start with a letter (\code{A--Z}), followed by letters, digits, or underscores (\code{\_}), up to 16 significant characters in \code{GBASIC.COM} and 12 in \code{GBASC.COM}. Case-insensitive. Optional type suffix (\code{\%}, \code{!}, \code{\$}) distinguishes separate variables (\code{A\%}, \code{A!}, \code{A\$} are three distinct variables).
+  \item \textbf{Default type declarations:} Without a suffix, variables default to single-precision float (\code{!}) unless overridden by \kw{DEFINT}, \kw{DEFSNG}, or \kw{DEFSTR} (e.g., \code{DEFINT I-N: DEFSTR S}).
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Arrays (\kw{DIM}, \kw{OPTION BASE}, \kw{ERASE})}
+% ----------------------------------------------------------------------------
+
+Arrays support 1 or 2 dimensions of any type (\code{\%}, \code{!}, \code{\$}). Lower bound is \code{0} by default or \code{1} after \kw{OPTION BASE 1}. Referencing an un-dimensioned array auto-dimensions each axis to maximum subscript \code{10}.
+
+Memory consumed by an array with dimensions $(d_1)$ or $(d_1, d_2)$ under base $b \in \{0, 1\}$ is:
+\[
+  \text{Bytes} = \text{header} + (d_1 - b + 1) \times (d_2 - b + 1) \times \text{elem\_size},
+\]
+where $\text{elem\_size}$ is \code{2} bytes for \code{\%}, \code{4} bytes for \code{!}, and \code{4} bytes per descriptor for \code{\$}. Array elements are valid targets in \kw{LET}, \kw{INPUT}, \kw{LINE INPUT}, \kw{INPUT\#}, \kw{READ}, \kw{SWAP}, \kw{VARPTR}, and graphics \kw{GET}/\kw{PUT}.
+
+% ----------------------------------------------------------------------------
+\section{Operators \& Precedence}
+% ----------------------------------------------------------------------------
+
+Expressions are evaluated in strict Microsoft BASIC-80 precedence order (level 1 highest, level 13 lowest); parentheses override precedence.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{c l >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Level} & \textbf{Operators} & \textbf{Behavior \& Type Rules} \\
+\midrule
+1 & \code{( ... )} & Grouping (innermost evaluated first) \\
+2 & \code{\^{}} & Exponentiation (MBF32 float; right-associative: \code{2\^{}3\^{}2 = 512}) \\
+3 & \code{-}, \code{+} (unary) & Unary negation and identity \\
+4 & \code{*}, \code{/} & Multiplication (\code{\%} if both ints and in range, else float); floating-point division (\code{/} always returns float) \\
+5 & \code{\textbackslash} & Integer division: operands rounded to 16-bit int, quotient truncated toward zero (\code{7 \textbackslash\ 2 = 3}, \code{-7 \textbackslash\ 2 = -3}) \\
+6 & \kw{MOD} & Integer remainder: \code{A MOD B = A - (A \textbackslash\ B) * B} (\code{17 MOD 5 = 2}) \\
+7 & \code{+}, \code{-} & Numeric addition/subtraction; \code{+} on strings performs concatenation (error \code{?LS} if length $>255$) \\
+8 & \code{=}, \code{<>}, \code{<}, \code{>}, \code{<=}, \code{>=} & Numeric or lexicographical ASCII string comparison. Returns \code{-1} (\code{FFFFH}) if true, \code{0} if false \\
+9 & \kw{NOT} & 16-bit bitwise one's complement: \code{NOT X = -(X + 1)} (\code{NOT 0 = -1}, \code{NOT -1 = 0}) \\
+10 & \kw{AND} & 16-bit bitwise AND (\code{\&H0F AND \&H33 = 3}) \\
+11 & \kw{OR}, \kw{XOR} & 16-bit bitwise inclusive OR and exclusive OR \\
+12 & \kw{EQV} & 16-bit bitwise equivalence: $\sim(a \oplus b)$ (bit is 1 where bits match) \\
+13 & \kw{IMP} & 16-bit bitwise implication: $(\sim a) \mid b$ (false only when $a=1, b=0$) \\
+\bottomrule
+\end{tabularx}
+\caption{Complete 13-level GRAFBAS operator precedence hierarchy.}
+\end{table}
+
+\begin{notebox}[Bitwise vs.\ Logical Operators]
+Because relational operators return \code{-1} (all 16 bits set: \code{FFFFH}) for True and \code{0} (all 16 bits clear: \code{0000H}) for False, bitwise \kw{NOT}, \kw{AND}, \kw{OR}, \kw{XOR}, \kw{EQV}, and \kw{IMP} double seamlessly as boolean logic operators (e.g., \code{IF X >= 0 AND X < 288 THEN ...}) and as hardware bitmask operators (e.g., \code{IF (INP(\&HF6) AND 4) <> 0 THEN PRINT "MUTED"}).
+\end{notebox}

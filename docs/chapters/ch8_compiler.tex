@@ -1,0 +1,116 @@
+% ============================================================================
+\chapter[Native Compiler (\code{GBASC.COM}) \& Machine Code]{Native Intel 8080 Compiler (\code{GBASC.COM}) \& Machine Code}
+\label{ch:compiler}
+% ============================================================================
+
+\section{Compiling Programs Natively on PMD 85-3}
+\code{GBASC.COM} is a self-contained single-pass native Intel 8080 compiler that runs directly on the TESLA PMD 85-3 under MIKROS 2.2. It reads any plain ASCII \code{.BAS} file (such as one saved by \code{GBASIC.COM}) and produces a standalone CP/M \code{.COM} executable:
+
+\begin{lstlisting}
+A>GBASC DEMOGFX.BAS               ' Compiles DEMOGFX.BAS -> DEMOGFX.COM
+GBASC 1.0 (PMD 85-3 / MIKROS 2.2 Compiler)
+Compiled 41 lines -> 18489 bytes (.COM), code=1457B vars=42B
+
+A>GBASC C:DONKEY C:GAME           ' Explicit output filename -> C:GAME.COM
+A>DONKEY                          ' Execute standalone native 8080 binary!
+\end{lstlisting}
+
+\begin{notebox}[Streaming \code{GRT.BIN} from Disk]
+At link time, \code{GBASC.COM} streams the 17.0\,KB runtime library \code{GRT.BIN} from the current drive (automatically falling back to \code{A:GRT.BIN}) straight into the output \code{.COM} file. Because \code{GRT.BIN} is not embedded inside \code{GBASC.COM}, the compiler itself is only \code{16.5\,KB}, leaving \textbf{$\sim$16.8\,KB} of free TPA RAM for generated machine code---enough for large multi-hundred-line programs like \code{DONKEY.BAS} (154 lines $\to$ 7,496\,B of native 8080 machine code).
+\end{notebox}
+
+% ----------------------------------------------------------------------------
+\section{Compiled \code{.COM} Structure \& Performance}
+% ----------------------------------------------------------------------------
+
+Every compiled \code{.COM} executable starts at \code{0100H} with a flat, zero-relocation linear layout:
+\begin{center}\small
+  \code{[0100H: GRT.BIN (17,032 B)]} $\to$ \code{[Native 8080 Code]} $\to$ \code{[Packed DATA]} \\[3pt]
+  $\to$ \code{[GC String Root Table]} $\to$ \code{[Zeroed Static Vars]} $\to$ \code{[Dynamic Arrays $\uparrow$ \dots\ $\downarrow$ String Pool]}
+\end{center}
+
+\subsection{Speed Benchmarks on MHB8080A @ 2.048\,MHz}
+Because \code{GBASC.COM} compiles expressions directly to Intel 8080 \code{LHLD}/\code{SHLD}/\code{DAD}/\code{CALL} sequences with compile-time variable addresses and zero runtime tokenization:
+\begin{itemize}
+  \item \textbf{Tight integer loop (\code{bench.bas}, 100 iterations):} \code{355,376} instructions in \code{GBASIC.COM} vs.\ \code{6,661} instructions in \code{BENCH.COM}---\textbf{53.4$\times$ speedup}.
+  \item \textbf{Diagonal lines (\code{LINE}, 100 $\times$ 250\,px):} \textbf{$\sim$3\,s} in \code{GBASIC.COM} ($\sim$2\,s compiled), outperforming PMD 85-3 Monitor ROM \code{INPOL} (\textbf{4\,s}).
+  \item \textbf{Flood fill (\code{PAINT}, radius-80 circle, 20,321\,px):} \textbf{$\sim$1.1\,s} via 6-pixel byte skipping.
+  \item \textbf{Arcade game loop (\code{DONKEY.COM}):} \textbf{$\sim$26.7\,FPS} ($\sim$10,213 instructions/frame) using 6-pixel aligned \kw{GET}/\kw{PUT} \kw{XOR} blitting and \kw{BPLOT}.
+\end{itemize}
+
+\subsection{Optimization Tips for Compiled Programs}
+\begin{enumerate}
+  \item \textbf{Declare loop counters as integers:} Put \code{DEFINT A-Z} at line 10 (or use \code{\%} suffixes) so \kw{FOR} loops and array subscripts stay in native 16-bit 8080 arithmetic.
+  \item \textbf{Avoid \kw{TRON} / \kw{ON ERROR GOTO} in tight inner loops:} \code{GBASC.COM} only emits per-line trace/error hooks if the program actually uses \kw{TRON} or \kw{ON ERROR GOTO}.
+  \item \textbf{Pre-allocate strings outside animation loops:} Build constant \kw{BPLOT} strings once at startup to eliminate string-pool churn and garbage-collection pauses.
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+\section{Interpreter vs.\ Compiler Compatibility Matrix}
+% ----------------------------------------------------------------------------
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{5.8cm} c c >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Feature Group} & \textbf{\code{GBASIC}} & \textbf{\code{GBASC}} & \textbf{Notes} \\
+\midrule
+Core BASIC, \kw{FOR}/\kw{WHILE}/\kw{IF}/\kw{ON}, MBF32, Math & Yes & Yes & Identical semantics; $\sim$53$\times$ faster compiled \\
+1D/2D Arrays, \kw{OPTION BASE}, \kw{SWAP}, \kw{DATA}/\kw{READ} & Yes & Yes & Array elements supported in \kw{INPUT}/\kw{READ}/\kw{SWAP} \\
+\kw{PRINT USING}, \kw{LPRINT}, \kw{WRITE}, \kw{WIDTH}, \kw{NULL} & Yes & Yes & Shared formatting runtime engine \\
+All Graphics, \kw{WINDOW}, \kw{BPLOT}, \kw{GPRINT}, \kw{GET}/\kw{PUT} & Yes & Yes & Turbo aligned \kw{XOR}/\kw{PSET}, fast \kw{LINE}/\kw{PAINT} \\
+\kw{SOUND}, \kw{BEEP}, \kw{KEYBEEP}, \kw{PAUSE}, \kw{INP}, \kw{OUT}, \kw{WAIT} & Yes & Yes & \kw{SOUND}/\kw{BEEP} preserve \kw{KEYBEEP OFF} \\
+Disk Data File I/O (\code{"I"}, \code{"O"}, \code{"R"}, \kw{FIELD}, \kw{KILL}, \kw{NAME}) & Yes & Yes & Up to 3 open files (\code{\#1}--\code{\#3}) \\
+\kw{ON ERROR GOTO}, \kw{ERROR}, \kw{RESUME}, \kw{TRON}/\kw{TROFF} & Yes & Yes & Zero overhead in compiled loops unless used \\
+\kw{DEF USR}, \kw{USR}, \kw{CALL}, \kw{VARPTR}, \kw{PEEK}, \kw{POKE} & Yes & Yes & Full Appendix C.4 \kw{CALL} support \\
+String Garbage Collection (\code{RT\_STR\_GC}, \kw{FRE("")}) & Yes & Yes & Scalars, 1D/2D arrays, slices, \kw{FIELD}-safe \\
+\kw{DEF FN}, \kw{ERASE} & Yes & No & Interpreter-only \\
+IDE commands (\kw{EDIT}, \kw{AUTO}, \kw{RENUM}, \kw{MERGE}, \kw{LIST}, \kw{FILES}, \kw{LOAD}, \kw{SAVE}, \kw{CONT}) & Yes & No & Direct-mode interactive commands \\
+\bottomrule
+\end{tabularx}
+\caption{Feature compatibility between \code{GBASIC.COM} and \code{GBASC.COM}.}
+\end{table}
+
+% ----------------------------------------------------------------------------
+\section{Intel 8080 Machine-Code Interfacing (\kw{USR}, \kw{CALL}, \kw{VARPTR})}
+\label{sec:mcode}
+% ----------------------------------------------------------------------------
+
+Both \code{GBASIC.COM} and \code{GBASC.COM} provide full Microsoft BASIC-80 machine-code interfacing. Always reserve space safely (for example, inside a dimensioned \code{DIM MC\%(32)} array using \code{VARPTR(MC\%(0))}, which works identically in both interpreter and compiled \code{.COM}!).
+
+\subsection{Calling Machine Code via \kw{DEF USR} / \kw{USR}}
+When \code{USR\argp{n}(\argp{arg})} executes, the 8080 routine is entered with:
+\begin{itemize}
+  \item \textbf{Integer argument (\code{A = 2}):} \code{DE} = 16-bit signed value; \code{HL} = pointer to 2-byte integer result slot. Store the 2-byte result at \code{[HL]} and \code{RET}.
+  \item \textbf{String argument (\code{A = 3}):} \code{DE} = pointer to 4-byte string descriptor \code{[len, flags, ptr\_lo, ptr\_hi]}. Modify in-place or update descriptor and \code{RET}.
+  \item \textbf{Float argument (\code{A = 4}):} \code{HL} = pointer to 4-byte MBF32 \code{FAC}. Modify \code{[HL..HL+3]} and \code{RET}.
+\end{itemize}
+
+\textbf{Worked Example --- Multiply Integer by 2 via \kw{USR0}:}
+\begin{lstlisting}
+10 DIM MC%(6) : A = VARPTR(MC%(0))
+20 ' 8080 code: XCHG (EB) ; DAD H (29) ; XCHG (EB) ; MOV M,E (73) ; INX H (23) ; MOV M,D (72) ; RET (C9)
+30 FOR I% = 0 TO 6 : READ B% : POKE A + I%, B% : NEXT I%
+40 DATA &HEB, &H29, &HEB, &H73, &H23, &H72, &HC9
+50 DEF USR0 = A
+60 PRINT "USR0(21) ="; USR0(21%)           ' Outputs: USR0(21) = 42
+\end{lstlisting}
+
+\subsection{Calling Machine Code via Appendix C.4 \kw{CALL}}
+\code{CALL SUBADDR(V1, V2, V3)} passes pointers directly to caller variables:
+\begin{itemize}
+  \item \textbf{1--3 arguments:} \code{HL} = \code{VARPTR(arg1)}, \code{DE} = \code{VARPTR(arg2)}, \code{BC} = \code{VARPTR(arg3)}.
+  \item \textbf{4--12 arguments:} \code{HL} = \code{VARPTR(arg1)}, \code{DE} = \code{VARPTR(arg2)}, \code{BC} = address of a 2-byte-per-entry table holding \code{VARPTR(arg3)}, \code{VARPTR(arg4)}, \dots
+\end{itemize}
+
+\textbf{Worked Example --- Add Two Integers In-Place (\code{X\% = X\% + Y\%}):}
+\begin{lstlisting}
+10 DIM MC%(10) : A = VARPTR(MC%(0))
+20 ' HL = ptr to X%, DE = ptr to Y%:
+30 ' LDAX D (1A) ; ADD M (86) ; MOV M,A (77) ; INX D (13) ; INX H (23) ;
+40 ' LDAX D (1A) ; ADC M (8E) ; MOV M,A (77) ; RET (C9)
+50 FOR I% = 0 TO 8 : READ B% : POKE A + I%, B% : NEXT I%
+60 DATA &H1A, &H86, &H77, &H13, &H23, &H1A, &H8E, &H77, &HC9
+70 X% = 1000 : Y% = 2345 : CALL A(X%, Y%)
+80 PRINT "X% ="; X%                        ' Outputs: X% = 3345
+\end{lstlisting}

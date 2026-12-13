@@ -1,0 +1,154 @@
+% ============================================================================
+\chapter{PMD 85-3 Graphics, Sprites \& Arcade Programming}
+\label{ch:gfx}
+% ============================================================================
+
+This chapter goes beyond individual statement syntax to show how to get maximum visual clarity and frame rate out of the TESLA PMD 85-3's 288$\times$256 VideoRAM under GRAFBAS.
+
+% ----------------------------------------------------------------------------
+\section{Understanding 6-Pixel Color Attribute Cells}
+% ----------------------------------------------------------------------------
+
+Every horizontal scanline of the PMD 85-3 consists of \textbf{48 byte cells} (\code{col = 0..47}), each storing 6 pixels in bits \code{0..5} (bit \code{0} = leftmost pixel) and a shared 2-bit color attribute in bits \code{6..7}:
+
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\footnotesize, bit/.style={draw=Navy, thick, minimum width=1.45cm, minimum height=0.85cm, align=center}]
+  \node[bit, fill=WarnBg] (b7) at (0,0) {\textbf{Bit 7}\\Attr hi};
+  \node[bit, fill=WarnBg] (b6) at (1.45,0) {\textbf{Bit 6}\\Attr lo};
+  \node[bit, fill=LightBg] (b5) at (2.90,0) {\textbf{Bit 5}\\Px +5 (R)};
+  \node[bit, fill=LightBg] (b4) at (4.35,0) {\textbf{Bit 4}\\Px +4};
+  \node[bit, fill=LightBg] (b3) at (5.80,0) {\textbf{Bit 3}\\Px +3};
+  \node[bit, fill=LightBg] (b2) at (7.25,0) {\textbf{Bit 2}\\Px +2};
+  \node[bit, fill=LightBg] (b1) at (8.70,0) {\textbf{Bit 1}\\Px +1};
+  \node[bit, fill=Teal!18] (b0) at (10.15,0) {\textbf{Bit 0}\\Px +0 (L)};
+\end{tikzpicture}
+\end{center}
+
+\subsection{Avoiding Color Attribute Clash}
+Because bits \code{6..7} apply to all 6 pixels inside a cell, drawing a green (\code{COLOR 1}) pixel at $X = 12$ and a red (\code{COLOR 2}) pixel at $X = 14$ (both inside column $\lfloor 12/6 \rfloor = 2$) turns the entire 6-pixel cell red. To design crisp, clash-free graphics:
+\begin{itemize}
+  \item \textbf{Align color boundaries to multiples of 6 pixels:} Place colored bars, UI panels, and colored sprites at $X = 6 \times \text{col}$ with widths that are multiples of 6.
+  \item \textbf{Monochrome arcade mode (\code{COLOR 0}):} For fast action games with overlapping moving sprites (like \code{DONKEY.BAS}), draw everything in \code{COLOR 0} (high-contrast white on black) so sprites never cause attribute clash anywhere on screen.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Mathematical Plotting with \kw{WINDOW}}
+% ----------------------------------------------------------------------------
+
+Calling \kw{WINDOW (\argp{wx1}, \argp{wy1})-(\argp{wx2}, \argp{wy2})} maps floating-point world coordinates automatically to the PMD 85-3 framebuffer with standard mathematical Y-up orientation ($y_1$ at bottom $Y = 255$, $y_2$ at top $Y = 0$):
+\[
+  X_{\text{px}} = \text{round}\!\left(\frac{x - wx_1}{wx_2 - wx_1} \times 287\right), \qquad
+  Y_{\text{px}} = 255 - \text{round}\!\left(\frac{y - wy_1}{wy_2 - wy_1} \times 255\right).
+\]
+Combined with relative \kw{LINE -(X, Y)}, plotting functions takes just a few lines:
+\begin{lstlisting}
+10 CLS : WINDOW (-6.283, -1.3)-(6.283, 1.3)
+20 COLOR 0 : LINE (-6.283, 0)-(6.283, 0) : LINE (0, -1.3)-(0, 1.3)
+30 COLOR 1 : PSET (-6.283, SIN(-6.283))
+40 FOR X = -6.283 TO 6.283 STEP 0.1 : LINE -(X, SIN(X)) : NEXT X
+50 WINDOW                                ' Restore native 288x256 pixels
+\end{lstlisting}
+
+% ----------------------------------------------------------------------------
+\section{Crafting Native 6-Pixel Sprites for \kw{BPLOT}}
+% ----------------------------------------------------------------------------
+
+Because \kw{BPLOT} writes bytes straight from a BASIC string into VideoRAM without bit shifting, it is the fastest way to draw aligned 6-pixel-wide tiles, UI borders, or scrolling road markings. Remember that \textbf{bit 0 is the leftmost pixel} (weights \code{1, 2, 4, 8, 16, 32} from left to right) and color adds \code{0}, \code{64}, \code{128}, or \code{192}:
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{c c c c r l}
+\toprule
+\textbf{Row} & \textbf{Pattern (L $\to$ R)} & \textbf{Bits} & \textbf{Pixel Sum} & \textbf{+ Color 1 (+64)} & \textbf{\code{CHR\$}} \\
+\midrule
+0 & \code{..XX..} & 2, 3 & $4 + 8 = 12$ & 76 & \code{CHR\$(76)} \\
+1 & \code{.XXXX.} & 1..4 & $2+4+8+16 = 30$ & 94 & \code{CHR\$(94)} \\
+2 & \code{XXXXXX} & 0..5 & $1+2+4+8+16+32 = 63$ & 127 & \code{CHR\$(127)} \\
+3 & \code{.XXXX.} & 1..4 & $30$ & 94 & \code{CHR\$(94)} \\
+4 & \code{..XX..} & 2, 3 & $12$ & 76 & \code{CHR\$(76)} \\
+\bottomrule
+\end{tabular}
+\caption{Worked bit-0-leftmost encoding of a green 6$\times$5 diamond for \kw{BPLOT}.}
+\end{table}
+
+\begin{lstlisting}
+10 D$ = CHR$(76) + CHR$(94) + CHR$(127) + CHR$(94) + CHR$(76)
+20 FOR C% = 4 TO 40 STEP 4 : BPLOT C%, 120, D$ : NEXT C%
+\end{lstlisting}
+
+% ----------------------------------------------------------------------------
+\section{GW-BASIC Software Blitter: \kw{GET} and \kw{PUT}}
+% ----------------------------------------------------------------------------
+
+\kw{GET} and \kw{PUT} let you draw complex multi-color or monochrome sprites once during initialization (using \kw{LINE}, \kw{CIRCLE}, \kw{PAINT}, or \kw{PSET}), capture them into numeric arrays, and animate them smoothly anywhere on screen.
+
+\subsection{Sprite Buffer Layout \& Array Sizing}
+Every captured sprite begins with a 4-byte header (\code{width\_px}, \code{height\_px}) followed by \code{height\_px} rows of $\lceil\text{width\_px}/6\rceil$ packed PMD 85-3 bytes (preserving both 6 pixels and 2 color bits per cell):
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\footnotesize, cell/.style={draw=Navy, thick, minimum height=0.8cm, align=center}]
+  \node[cell, fill=WarnBg, minimum width=2.3cm] (h0) at (0,0) {\textbf{+0..+1}\\width\_px (DW)};
+  \node[cell, fill=WarnBg, minimum width=2.4cm] (h1) at (2.35,0) {\textbf{+2..+3}\\height\_px (DW)};
+  \node[cell, fill=LightBg, minimum width=3.3cm] (r0) at (5.2,0) {\textbf{+4 .. +(4+rowB-1)}\\Row 0 packed 6-px cells};
+  \node[cell, fill=Teal!15, minimum width=3.4cm] (rn) at (8.55,0) {\textbf{... Row (H-1)}\\Packed 6-px cells + color};
+\end{tikzpicture}
+\end{center}
+Required buffer size and \kw{DIM} count (under default \code{OPTION BASE 0}):
+\begin{align*}
+  \text{rowBytes} &= \left\lceil \frac{\text{width\_px}}{6} \right\rceil, \qquad
+  \text{totalBytes} = 4 + \text{height\_px} \times \text{rowBytes}, \\
+  \text{Integer array \code{DIM S\%(N)}} &: \quad N \ge \left\lceil \frac{\text{totalBytes}}{2} \right\rceil.
+\end{align*}
+You may pass either a bare array name (\code{PUT (X, Y), CAR\%}) or an indexed slice (\code{PUT (X, Y), ATLAS\%(I * 64)}) to store multiple animation frames inside a single array.
+
+\subsection{The 6-Pixel Aligned Turbo Path}
+GRAFBAS includes two distinct blitter engines inside \code{RT\_GPUT}:
+\begin{itemize}
+  \item \textbf{Turbo Aligned Path ($\sim$9$\times$ faster):} Activated automatically whenever \code{x MOD 6 = 0}, \code{width\_px MOD 6 = 0}, and action is \kw{XOR} (default) or \kw{PSET}. Copies directly from the sprite array to VideoRAM in 6--7 Intel 8080 instructions per 6-pixel cell while preserving all 4 PMD 85-3 colors.
+  \item \textbf{General Bit-Shifted Path:} Activated for arbitrary pixel positions (\code{x MOD 6 <> 0}) or for \kw{PRESET}, \kw{AND}, and \kw{OR} raster operations. Performs full cross-cell bit shifting and edge clipping cleanly at all screen boundaries.
+\end{itemize}
+
+% ----------------------------------------------------------------------------
+\section{Case Study: High-Speed Arcade Loops (\code{DONKEY.BAS})}
+% ----------------------------------------------------------------------------
+
+The included \code{examples/donkey.bas} (natively compiled to \code{DONKEY.COM}) achieves \textbf{$\sim$27\,FPS} on a 2.048\,MHz MHB8080A by combining five GRAFBAS techniques:
+\begin{enumerate}
+  \item \textbf{Silence keyboard clicks:} Calls \kw{KEYBEEP OFF} (or avoids sound delays) so rapid lane-switching with \kw{INKEY\$} is crisp and silent.
+  \item \textbf{6-pixel aligned lanes \& sprites:} Both lanes ($X = 120$ and $X = 198$) and all sprites (car $36\times 42$, donkey $42\times 28$, explosion $42\times 28$) are exact multiples of 6 pixels, hitting \code{RT\_GPUT}'s turbo \kw{XOR} path every frame.
+  \item \textbf{Flicker-free \kw{XOR} animation:} To move a sprite from $(X, Y)$ to $(X', Y')$, simply \code{PUT (X, Y), S\%, XOR} to erase and \code{PUT (X', Y'), S\%, XOR} to draw---never calling \kw{CLS} inside the game loop.
+  \item \textbf{Zero-allocation scrolling with \kw{BPLOT}:} Pre-builds two constant 128-byte strings (\code{D1\$}, \code{D2\$}) once at startup and blits the scrolling road center divider in two \kw{BPLOT} calls per frame with zero string-pool allocations (zero GC pauses!).
+  \item \textbf{Live title-screen PRNG entropy:} Increments an integer counter while waiting for Space on the title screen, then calls \kw{RANDOMIZE S\%} so donkey lane patterns are unpredictable every game.
+\end{enumerate}
+
+% ----------------------------------------------------------------------------
+\section{Native PMD 85-3 Output Gallery}
+% ----------------------------------------------------------------------------
+
+Every screenshot below was captured directly from the 16\,KB PMD 85-3 VideoRAM buffer running natively compiled \code{GBASC.COM} executables.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.47\textwidth}
+  \centering
+  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/sine.png}}
+  \\[3pt]{\sffamily\footnotesize (a) \code{SINE.COM}: \kw{WINDOW} world coordinates \& relative \kw{LINE -(X, Y)}.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+  \centering
+  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/mandel.png}}
+  \\[3pt]{\sffamily\footnotesize (b) \code{MANDEL.COM}: MBF32 4-color Mandelbrot fractal.}
+\end{minipage}
+\vspace{8pt}
+
+\begin{minipage}[t]{0.47\textwidth}
+  \centering
+  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/donkey_title.png}}
+  \\[3pt]{\sffamily\footnotesize (c) \code{DONKEY.COM} title screen: \kw{GET}/\kw{PUT} monochrome sprites.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.47\textwidth}
+  \centering
+  \setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.95\textwidth]{images/donkey_game.png}}
+  \\[3pt]{\sffamily\footnotesize (d) \code{DONKEY.COM} gameplay: $\sim$27\,FPS turbo \kw{XOR} blit \& \kw{BPLOT} road.}
+\end{minipage}
+\caption{Native 288$\times$256 PMD 85-3 VideoRAM screenshots produced by GRAFBAS demos.}
+\end{figure}

@@ -1,0 +1,189 @@
+% ============================================================================
+\chapter{Complete Built-in Functions Reference (A--Z)}
+% ============================================================================
+
+Every built-in function and read-only system variable in GRAFBAS is documented below in alphabetical order. All functions work identically in both \code{GBASIC.COM} and compiled \code{GBASC.COM} executables.
+
+% --- A ---
+\refentry{ABS}{ABS(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Numeric (same type as \argp{x})}}
+Returns the absolute value $|x|$. Preserves integer type if \argp{x} is integer (\code{\%}) unless \argp{x} is $-32768$ (which overflows 16-bit signed int).
+\begin{lstlisting}
+PRINT ABS(-42), ABS(-3.14)    ' Outputs:  42    3.14
+\end{lstlisting}
+
+\refentry{ASC}{ASC(\argp{s\$}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0..255})}}
+Returns the ASCII code of the first byte of \argp{s\$}. Passing an empty string (\code{""}) raises \code{?FC Error} (5, Illegal function call).
+\begin{lstlisting}
+PRINT ASC("A"), ASC("PMD")    ' Outputs:  65    80
+\end{lstlisting}
+
+\refentry{ATN}{ATN(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the arctangent $\arctan(x)$ in radians, in the open interval $(-\pi/2, +\pi/2)$. Useful for computing $\pi$: \code{PI = 4 * ATN(1)}.
+
+% --- C ---
+\refentry{CHR\$}{CHR\$(\argp{n}) \hfill \textnormal{\sffamily\footnotesize Returns: 1-byte String}}
+Returns a single-character string whose byte value is \argp{n} (\code{0..255}). Essential for building \kw{BPLOT} graphics bitmaps, CP/M control codes, and double quotes (\code{CHR\$(34)}). Raises \code{?FC Error} (5) if \argp{n} is outside \code{0..255}.
+
+\refentry{CINT}{CINT(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{-32768..32767})}}
+Rounds \argp{x} to the nearest 16-bit signed integer. Raises \code{?OV Error} (6, Overflow) if \argp{x} lies outside $[-32768, 32767]$.
+\begin{lstlisting}
+PRINT CINT(2.6), CINT(-2.6)   ' Outputs:  3    -3
+\end{lstlisting}
+
+\refentry{COS}{COS(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the cosine of angle \argp{x} (in radians). To pass degrees: \code{COS(DEG * 3.1415926 / 180)}.
+
+\refentry{CSNG}{CSNG(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Converts numeric expression \argp{x} to 32-bit MBF32 single-precision floating point. Useful to prevent 16-bit integer overflow in intermediate calculations (e.g., \code{CSNG(A\%) * B\%}).
+
+\refentry{CVI / CVS}{CVI(\argp{s\$}) \quad / \quad CVS(\argp{s\$}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer / Single Float}}
+Unpacks a raw binary string created by \kw{MKI\$} or \kw{MKS\$} (typically read from a random-access \kw{FIELD} buffer) back into a 16-bit signed integer (\kw{CVI}, requires $\ge 2$ bytes) or a 32-bit MBF32 single-precision float (\kw{CVS}, requires $\ge 4$ bytes). Raises \code{?FC Error} (5) if \argp{s\$} is shorter than required.
+
+% --- E ---
+\refentry{EOF}{EOF(\argp{filenum}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{-1} or \code{0})}}
+Tests whether sequential input file \code{\#\argp{filenum}} (\code{1..3}) has reached end-of-file (physical EOF or CP/M \code{1AH} Ctrl-Z terminator). Uses 1-byte lookahead so \code{EOF(1)} immediately becomes \code{-1} (true) right after the last item or line is read, and is immediately \code{-1} on an empty file. Raises \code{?BN Error} (52) if the file is not open.
+
+\refentry{ERL / ERR}{ERL \quad / \quad ERR \hfill \textnormal{\sffamily\footnotesize Returns: Integer}}
+Read-only system variables valid inside an \kw{ON ERROR GOTO} handler. \kw{ERR} returns the standard MBASIC-80 error code (Appendix~\ref{app:errors}); \kw{ERL} returns the line number where the error occurred (\code{65535} if in direct mode). Note: \kw{RENUM} automatically updates line numbers compared against \kw{ERL} (e.g., \code{IF ERL = 120 THEN ...}).
+
+\refentry{EXP}{EXP(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns $e^x$ ($e \approx 2.7182818$). Raises \code{?OV Error} (6) if $x > 88.029$.
+
+% --- F ---
+\refentry{FIX}{FIX(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Truncates the fractional part of \argp{x} toward zero (unlike \kw{INT}, which rounds toward $-\infty$).
+\begin{lstlisting}
+PRINT FIX(3.7), FIX(-3.7), INT(-3.7)   ' Outputs:  3   -3   -4
+\end{lstlisting}
+
+\refentry{FRE}{FRE(\argp{dummy}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (free bytes)}}
+Returns the number of unused bytes in the free gap between variables/arrays (\code{STR\_LIMIT}) and the string pool (\code{STR\_PTR}). \textbf{Crucial MBASIC-80 behavior:} passing \emph{any string argument}---such as \code{FRE("")}---forces an immediate mark-compact string garbage collection (\code{RT\_STR\_GC}) before computing free bytes! Passing a numeric argument (\code{FRE(0)}) reports current free space without triggering GC.
+\begin{lstlisting}
+PRINT "BEFORE GC:"; FRE(0); "  AFTER GC:"; FRE("")
+\end{lstlisting}
+
+% --- H ---
+\refentry{HEX\$}{HEX\$(\argp{n}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Converts 16-bit integer \argp{n} into an uppercase hexadecimal string (e.g., \code{HEX\$(255)} $\to$ \code{"FF"}, \code{HEX\$(\&HC000)} $\to$ \code{"C000"}).
+
+% --- I ---
+\refentry{INKEY\$}{INKEY\$ \hfill \textnormal{\sffamily\footnotesize Returns: 0- or 1-byte String}}
+Performs a non-blocking keyboard poll via CP/M BDOS function 6 (\code{E = 0FFH}). Returns \code{""} immediately if no key is waiting, or a 1-character string containing the pressed key (without echoing to the console). Essential for real-time arcade loops and interactive instruments (pair with \kw{KEYBEEP OFF} on PMD 85-3!).
+\begin{lstlisting}
+10 KEYBEEP OFF
+20 K$ = INKEY$ : IF K$ = "" THEN 20
+30 IF K$ <> "Q" AND K$ <> "q" THEN PRINT ASC(K$); : GOTO 20
+\end{lstlisting}
+
+\refentry{INP}{INP(\argp{port}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0..255})}}
+Reads a single byte directly from Intel 8080 I/O port \argp{port} (\code{0..255}). Example: \code{255 - INP(\&H5E)} reads elapsed seconds from the PMD 85-3 MHB8253 Timer 2 RTC.
+
+\refentry{INPUT\$}{INPUT\$(\argp{n} [, [\#]\argp{filenum}]) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Reads exactly \argp{n} (\code{0..255}) raw bytes without echoing or delimiter parsing. Without \argp{filenum}, blocks waiting for \argp{n} keypresses from the CP/M console; with \code{\#\argp{filenum}}, reads \argp{n} raw bytes from an open sequential input (\code{"I"}) file (raises \code{?IE Error} 62 if fewer than \argp{n} bytes remain before EOF).
+
+\refentry{INSTR}{INSTR([\argp{start},] \argp{haystack\$}, \argp{needle\$}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer}}
+Searches \argp{haystack\$} starting at 1-based index \argp{start} (default \code{1}) for the first occurrence of \argp{needle\$}. Returns its 1-based index if found, or \code{0} if not found (or if \argp{start} $>$ \code{LEN(\argp{haystack\$})}). If \argp{needle\$} is empty (\code{""}), returns \argp{start}.
+\begin{lstlisting}
+PRINT INSTR("TESLA PMD 85-3", "PMD")        ' Outputs:  7
+PRINT INSTR(8, "BANANA", "NA")              ' Outputs:  0
+\end{lstlisting}
+
+\refentry{INT}{INT(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the largest integer less than or equal to \argp{x} (mathematical floor $\lfloor x \rfloor$). For example, \code{INT(3.9) = 3}, \code{INT(-3.1) = -4}.
+
+% --- L ---
+\refentry{LEFT\$}{LEFT\$(\argp{s\$}, \argp{n}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Returns the leftmost \argp{n} (\code{0..255}) characters of \argp{s\$} (or all of \argp{s\$} if $\argp{n} \ge \text{LEN}(\argp{s\$})$). Zero-copy slice when possible; safely compacted by \code{RT\_STR\_GC}.
+
+\refentry{LEN}{LEN(\argp{s\$}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0..255})}}
+Returns the number of bytes in string \argp{s\$}.
+
+\refentry{LOC}{LOC(\argp{filenum}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer}}
+For a sequential file (\code{"I"} or \code{"O"}), returns the count of 128-byte CP/M sectors read or written so far. For a random-access file (\code{"R"}), returns the 1-based record number of the most recent \kw{GET} or \kw{PUT} (\code{0} before any access).
+
+\refentry{LOF}{LOF(\argp{filenum}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer}}
+Returns the total size of open file \code{\#\argp{filenum}} in 128-byte CP/M sectors, computed via CP/M BDOS function 35 (\emph{Compute File Size}) on a scratch copy of the FCB so active sequential read/write pointers are never disturbed.
+
+\refentry{LOG}{LOG(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the natural logarithm $\ln(x)$ for $x > 0$. Raises \code{?FC Error} (5) if $x \le 0$. For base-10 logarithm, compute \code{LOG(X) / LOG(10)}.
+
+\refentry{LPOS}{LPOS(\argp{dummy}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0..255})}}
+Returns the current 0-based column position of the CP/M line printer (\kw{LPRINT}). The numeric argument is required by syntax and ignored.
+
+% --- M ---
+\refentry{MID\$ (Function)}{MID\$(\argp{s\$}, \argp{start} [, \argp{length}]) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Returns a substring of \argp{s\$} starting at 1-based position \argp{start} (\code{1..255}) of length \argp{length} (or through the end of \argp{s\$} if \argp{length} is omitted). Returns \code{""} if \argp{start} $>$ \code{LEN(\argp{s\$})}.
+
+\refentry{MKI\$ / MKS\$}{MKI\$(\argp{i\%}) \quad / \quad MKS\$(\argp{x!}) \hfill \textnormal{\sffamily\footnotesize Returns: 2-byte / 4-byte String}}
+Packs a 16-bit signed integer into a 2-byte little-endian binary string (\kw{MKI\$}) or a 32-bit MBF32 float into a 4-byte binary string (\kw{MKS\$}) for storage inside \kw{FIELD} random-access buffers via \kw{LSET}/\kw{RSET}. Reversed by \kw{CVI} and \kw{CVS}.
+
+% --- O ---
+\refentry{OCT\$}{OCT\$(\argp{n}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Converts unsigned 16-bit integer \argp{n} into an octal string (e.g., \code{OCT\$(64)} $\to$ \code{"100"}).
+
+% --- P ---
+\refentry{PEEK}{PEEK(\argp{address}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0..255})}}
+Reads the byte stored at 16-bit memory address \argp{address}. Automatically enables AllRAM (\code{PC4 = 0}) when reading \code{E000H--FFFFH} if needed, or reads directly from main RAM (\code{0000H--DFFFH}).
+
+\refentry{POINT}{POINT(\argp{x}, \argp{y}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0} or \code{1})}}
+Tests whether pixel \code{(\argp{x}, \argp{y})} in VideoRAM is lit (\code{1}) or dark (\code{0}). Automatically switches \code{PC4} (AllRAM) safely for lower-screen coordinates ($Y = 128..255$) and respects active \kw{WINDOW} scaling. Returns \code{0} for out-of-bounds coordinates.
+
+\refentry{POS}{POS(\argp{dummy}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{0..255})}}
+Returns the current 0-based console output column tracked by GRAFBAS. The dummy argument is ignored (typically \code{POS(0)}).
+
+% --- R ---
+\refentry{RIGHT\$}{RIGHT\$(\argp{s\$}, \argp{n}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Returns the rightmost \argp{n} (\code{0..255}) characters of \argp{s\$} (or all of \argp{s\$} if $\argp{n} \ge \text{LEN}(\argp{s\$})$).
+
+\refentry{RND}{RND[(\argp{x})] \hfill \textnormal{\sffamily\footnotesize Returns: Single Float in $[0, 1)$}}
+Returns a pseudo-random MBF32 float strictly in $[0, 1)$:
+\begin{itemize}
+  \item \code{RND} or \code{RND(x)} with $x > 0$: advances and returns the next random value.
+  \item \code{RND(0)}: repeats the most recently generated random value.
+  \item \code{RND(x)} with $x < 0$: reseeds the generator deterministically from $x$ and returns the first value of that sequence.
+\end{itemize}
+To generate a random integer from $1$ to $N$: \code{INT(RND(1) * N) + 1}.
+
+% --- S ---
+\refentry{SGN}{SGN(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (\code{-1}, \code{0}, or \code{1})}}
+Returns \code{-1} if $x < 0$, \code{0} if $x = 0$, or \code{+1} if $x > 0$.
+
+\refentry{SIN}{SIN(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the sine of angle \argp{x} (in radians).
+
+\refentry{SPACE\$}{SPACE\$(\argp{n}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Returns a string of \argp{n} (\code{0..255}) ASCII space characters (\code{20H}).
+
+\refentry{SPC}{SPC(\argp{n}) \hfill \textnormal{\sffamily\footnotesize Used inside \kw{PRINT}/\kw{LPRINT}/\kw{PRINT\#}}}
+Emits \argp{n} (\code{0..255}) space characters directly to the active output device without allocating string pool memory.
+
+\refentry{SQR}{SQR(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the square root $\sqrt{x}$ for $x \ge 0$. Raises \code{?FC Error} (5) if $x < 0$.
+
+\refentry{STR\$}{STR\$(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Converts numeric expression \argp{x} to its decimal string representation (including a leading space if $x \ge 0$, or \code{-} if $x < 0$, matching MBASIC-80). To strip the leading space for positive numbers: \code{MID\$(STR\$(X), 2)}.
+
+\refentry{STRING\$}{STRING\$(\argp{n}, \{\argp{code} | \argp{s\$}\}) \hfill \textnormal{\sffamily\footnotesize Returns: String}}
+Returns a string of \argp{n} (\code{0..255}) repetitions of byte \argp{code} (\code{0..255}) or the first character of \argp{s\$}. Extremely fast for building \kw{BPLOT} vertical bars or horizontal rules (e.g., \code{STRING\$(40, "-")}).
+
+% --- T ---
+\refentry{TAB}{TAB(\argp{col}) \hfill \textnormal{\sffamily\footnotesize Used inside \kw{PRINT}/\kw{LPRINT}/\kw{PRINT\#}}}
+Advances the output cursor with spaces to 0-based column \argp{col} (\code{0..255}). If the current column is already past \argp{col}, emits CR/LF and spaces to \argp{col} on the next line.
+
+\refentry{TAN}{TAN(\argp{x}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Returns the tangent $\tan(x) = \sin(x)/\cos(x)$ for \argp{x} in radians. Raises \code{?/0 Error} (11) if $\cos(x) = 0$.
+
+% --- U ---
+\refentry{USR}{USR[\code{0..9}](\argp{arg}) \hfill \textnormal{\sffamily\footnotesize Returns: Same type as \argp{arg}}}
+Invokes the Intel 8080 machine-code function registered via \kw{DEF USR[\code{0..9}]}. Passes type tag in \code{A} (\code{2}=int with \code{DE}=value and \code{HL}=slot ptr; \code{3}=string with \code{DE}=descriptor ptr; \code{4}=float with \code{HL}=\code{FAC} ptr). See Section~\ref{sec:mcode} for complete 8080 assembly examples.
+
+% --- V ---
+\refentry{VAL}{VAL(\argp{s\$}) \hfill \textnormal{\sffamily\footnotesize Returns: Single Float}}
+Parses leading numeric digits (with optional sign, decimal point, and \code{E} exponent) from \argp{s\$}, skipping leading spaces. Returns \code{0} if \argp{s\$} does not begin with a valid number.
+
+\refentry{VARPTR}{VARPTR(\argp{variable}) \hfill \textnormal{\sffamily\footnotesize Returns: Integer (16-bit address)}}
+Returns the exact 16-bit RAM address of a scalar variable's data slot or a 1D/2D array element (2-byte int, 4-byte MBF32 float, or 4-byte string descriptor). Combine with \kw{PEEK}/\kw{POKE} or pass to \kw{USR}/\kw{CALL} machine-code routines.
+\begin{lstlisting}
+10 A% = &H1234 : P = VARPTR(A%)
+20 PRINT HEX$(PEEK(P)); " "; HEX$(PEEK(P + 1))   ' Outputs: 34 12
+\end{lstlisting}
