@@ -346,6 +346,46 @@ class TestVramGfx(unittest.TestCase):
         self.assertFalse(sim.get_pixel(144, 128)[0])   # Inner hole dark
         self.assertFalse(sim.get_pixel(10, 10)[0])     # Outside dark
 
+    def test_extended_pmd_charset_and_clip(self):
+        # Verify codes 128..191 (undefined hollow square), 192..255 (Czech/math/blocks),
+        # and safe clipping of 8-row extended glyphs at y=252 (must not wrap past FFFFH).
+        sim = run_gfx_asm("""
+            CALL RT_GCLS
+            MVI A, 0
+            MVI B, 0
+            CALL RT_GCOLOR
+            LXI H, EXTSTR
+            MVI A, 4
+            CALL RT_SMK_LIT
+            MVI B, 2
+            MVI C, 16
+            CALL RT_GPRINT
+            ; Draw 8-row full block 231 (E7H) at y=252 -> must clip cleanly at y=255
+            LXI H, CLIPSTR
+            MVI A, 1
+            CALL RT_SMK_LIT
+            MVI B, 0
+            MVI C, 252
+            CALL RT_GPRINT
+            JMP DONE
+        EXTSTR:  DB 080H, 0C7H, 0E7H, 0E1H  ; undef, top-half, bot-half, A-acute
+        CLIPSTR: DB 0DDH                    ; full-height L-block
+        DONE:
+        """)
+        # col 2 (x=12..17): 0x80 undefined hollow box (row 4 = 0EH -> bits 1,2,3 lit)
+        self.assertEqual(sim.ram[0xC000 + ((16 + 4) << 6) + 2] & 0x3F, 0x0E)
+        # col 3: 0xC7 (199) top-half block (rows 0..3 = 3FH, rows 4..7 = 00H)
+        self.assertEqual(sim.ram[0xC000 + (16 << 6) + 3] & 0x3F, 0x3F)
+        self.assertEqual(sim.ram[0xC000 + ((16 + 4) << 6) + 3] & 0x3F, 0x00)
+        # col 4: 0xE7 (231) bottom-half block (rows 0..3 = 00H, rows 4..7 = 3FH)
+        self.assertEqual(sim.ram[0xC000 + (16 << 6) + 4] & 0x3F, 0x00)
+        self.assertEqual(sim.ram[0xC000 + ((16 + 7) << 6) + 4] & 0x3F, 0x3F)
+        # col 5: 0xE1 (225) A-acute must have accent on row 0 and crossbar on row 4
+        self.assertNotEqual(sim.ram[0xC000 + (16 << 6) + 5] & 0x3F, 0)
+        self.assertEqual(sim.ram[0xC000 + ((16 + 4) << 6) + 5] & 0x3F, 0x1F)
+        # Clipped block at y=252 must write y=252..255 and NOT corrupt 0000H!
+        self.assertEqual(sim.ram[0xC000 + (255 << 6) + 0] & 0x3F, 0x07)
+
 
 if __name__ == "__main__":
     unittest.main()

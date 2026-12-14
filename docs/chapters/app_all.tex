@@ -70,16 +70,19 @@ When printing in \kw{SCREEN 0} (MIKROS 2.2 BDOS console), you can emit MIKROS te
 \caption{MIKROS 2.2 \code{CONOUT} control codes usable with \kw{PRINT CHR\$(n);}.}
 \end{table}
 
-\section{Built-in 6\texorpdfstring{$\times$}{x}8 \kw{GPRINT} / \kw{SCREEN 1} Character Set (ASCII 32--127)}
-GRAFBAS includes a packed 7-row-per-glyph 6$\times$8 bitmap font (matching PMD 85-3 glyphs, including slashed zero \code{0} and PMD-style \code{\&} and \code{1}) covering printable ASCII \code{20H..7FH}:
-\begin{lstlisting}
-20H (32):   ! " # $ % & ' ( ) * + , - . /
-30H (48): 0 1 2 3 4 5 6 7 8 9 : ; < = > ?
-40H (64): @ A B C D E F G H I J K L M N O
-50H (80): P Q R S T U V W X Y Z [ \ ] ^ _
-60H (96): ` a b c d e f g h i j k l m n o
-70H(112): p q r s t u v w x y z { | } ~ [block 7FH]
-\end{lstlisting}
+\section{Built-in 6\texorpdfstring{$\times$}{x}8 \kw{GPRINT} / \kw{SCREEN 1} Character Set (\code{00H--FFH})}
+GRAFBAS includes the complete TESLA PMD 85-3 character set for \kw{GPRINT} and \kw{SCREEN 1}:
+\begin{itemize}
+  \item \textbf{\code{20H--7FH} (32--127):} Standard printable ASCII (packed 7 rows + blank row 7, matching PMD 85-3 glyphs including slashed \code{0}, \code{1}, and \code{\&}).
+  \item \textbf{\code{80H--BFH} (128--191):} PMD 85-3 undefined placeholder hollow square (\code{FONT\_UNDEF}).
+  \item \textbf{\code{C0H--FFH} (192--255):} Full 8-row extended PMD 85-3 character set---all 46 Czech, Slovak, and German accented letters (\code{á č ď ě ŕ ü í ů ĺ ľ ö ň ó ô ä ř š ť ú é à ý ž} and uppercase \code{Á..Ž}), 6 mathematical/Greek symbols (\code{192} $\int$, \code{194} $\alpha$, \code{214} $\beta$/\ss, \code{224} $\pi$, \code{226} $\gamma$, \code{246} $\partial$), and 12 seamless full-height 2$\times$2 semigraphic quadrant blocks (\code{199, 219--223, 231, 251--255}).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.66\textwidth]{images/charset.png}}
+\caption{Complete 256-character PMD 85-3 table (\code{00H--FFH}) rendered natively via \kw{GPRINT}.}
+\end{figure}
 
 % ============================================================================
 \chapter{Included Examples \& Linux Build Toolchain}

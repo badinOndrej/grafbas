@@ -1660,17 +1660,35 @@ RT_VRAM_DRAW_CH:
     MOV A, B
     CPI 48
     JNC .DONE_CH
-    MOV A, E                    ; Restore ASCII char
-    ; Clamp char to 32..127
+    MOV A, E                    ; Restore char (0..255)
     CPI 32
     JC .SPACE
     CPI 128
-    JC .CH_OK
+    JC .CH_ASCII
+    CPI 192
+    JC .CH_UNDEF
+    ; --- 192..255: PMD 85-3 extended glyph (FONT_EXT + (A - 192) * 8, 8 rows) ---
+    SUI 192
+    MOV L, A
+    MVI H, 0
+    DAD H                       ; *2
+    DAD H                       ; *4
+    DAD H                       ; *8
+    LXI D, FONT_EXT
+    DAD D
+    XCHG                        ; DE = glyph ptr (8 bytes)
+    MVI A, 8
+    JMP .DRAW_GLYPH
+.CH_UNDEF:
+    ; --- 128..191: PMD 85-3 undefined placeholder glyph (8 rows) ---
+    LXI D, FONT_UNDEF
+    MVI A, 8
+    JMP .DRAW_GLYPH
 .SPACE:
     MVI A, 32
-.CH_OK:
+.CH_ASCII:
+    ; --- 32..127: Standard ASCII (FONT_6X8 + (A - 32) * 7, 7 rows + blank row 7) ---
     SUI 32
-    ; Glyph addr = FONT_6X8 + A * 7 (7 stored rows + 1 implicit blank row 7!)
     MOV L, A
     MVI H, 0
     MOV E, A
@@ -1687,6 +1705,9 @@ RT_VRAM_DRAW_CH:
     LXI D, FONT_6X8
     DAD D
     XCHG                        ; DE = glyph ptr (7 bytes)
+    MVI A, 7
+.DRAW_GLYPH:
+    STA .NROWS
     ; Compute initial VRAM address for (col=B, y=C)
     MOV A, C
     RRC
@@ -1701,27 +1722,37 @@ RT_VRAM_DRAW_CH:
     MOV H, A                    ; HL = VRAM byte at (B, C)
     LDA GFX_COLOR
     MOV B, A                    ; B = color attr bits 6..7
-    MVI C, 7                    ; 7 glyph rows + 1 blank row 7
+    LDA .NROWS
+    MOV C, A                    ; C = 7 or 8 stored rows
 .RLOOP:
     LDAX D
     ORA B
     MOV M, A
     INX D
+    DCR C
+    JZ .AFTER_ROWS
     ; Advance HL by 64 (next scanline); stop cleanly if wrapping past FFFFH (y > 255)!
     PUSH D
     LXI D, VRAM_STRIDE
     DAD D
     POP D
     JC .DONE_CH
-    DCR C
-    JNZ .RLOOP
-    ; Row 7 is always blank (00H | GFX_COLOR)
+    JMP .RLOOP
+.AFTER_ROWS:
+    ; For 7-row ASCII glyphs, also write implicit blank row 7 (if y+7 <= 255)
+    LDA .NROWS
+    CPI 7
+    JNZ .DONE_CH
+    LXI D, VRAM_STRIDE
+    DAD D
+    JC .DONE_CH
     MOV M, B
 .DONE_CH:
     POP B
     POP D
     POP H
     RET
+.NROWS: DB 7
 
 ; ----------------------------------------------------------------------------
 ; RT_VRAM_PUTCH: Console character output in direct VRAM mode (SCREEN 1)
