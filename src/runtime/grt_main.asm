@@ -15,35 +15,136 @@ RT_HDR_MAIN:      DW RT_END_MARKER ; 0109H: entry point of compiled user code
 RT_HDR_STR_TBL:   DW 0             ; 010BH: start of string var/array GC table (0 if none)
 
         INCLUDE "equ.inc"
+        INCLUDE "grt_b1_addrs.inc"
         INCLUDE "cpm_io.asm"
         INCLUDE "int16.asm"
-        INCLUDE "float32.asm"
-        INCLUDE "float32_fmt.asm"
-        INCLUDE "math32.asm"
+        INCLUDE "float32_regs.asm"
         INCLUDE "strings.asm"
-        INCLUDE "fileio.asm"
-        INCLUDE "using.asm"
         INCLUDE "sound.asm"
         INCLUDE "vram_gfx.asm"
 
+RT_FIO_TOTAL_SZ EQU 528
+FERR_FC         EQU 5
+FERR_FM         EQU 54
+FERR_BR         EQU 63
+
 ; --- Runtime Heap & DATA State ---
-RT_HEAP_PTR:    DW 0            ; Dynamic array allocation pointer
+RT_HEAP_PTR:    DW 0            ; Upper TPA dynamic array allocation pointer
+RT_LO_HEAP_PTR: DW 0            ; 256 kB reclaimed Bank-1 low heap pointer (0 on 64 kB)
+RT_LO_HEAP_END: DW 0            ; 256 kB reclaimed Bank-1 low heap limit (0 on 64 kB)
 RT_DATA_CUR:    DW 0            ; Current compiled DATA pointer
 RT_INBUF        EQU CPM_DMA     ; Reuse CP/M 0080H..00FFH (saves 130 B in GRT.BIN!)
 RT_IN_LINE      EQU RT_INBUF + 2 ; Aliases BDOS 10 text buffer
 
 ; ----------------------------------------------------------------------------
-; RT_STARTUP: Initialize stack, string pool, zero static vars, run user code!
+; RT_STARTUP: Initialize stack, optional 256 kB self-relocator, string pool,
+; zero static vars, and run compiled user code!
 ; ----------------------------------------------------------------------------
 RT_STARTUP:
     LHLD CPM_BDOS_ADDR
     SPHL                        ; SP = exact top of TPA (e.g. A000H..B000H under MIKROS)
     SHLD RT_ERR_SP
+    XRA A
+    STA RT_BANK_CUR
+    LXI H, 0
+    SHLD RT_LO_HEAP_PTR
+    SHLD RT_LO_HEAP_END
+
+    ; --- Optional PMD 85-3 256 kB RAM self-relocator (backwards compatible w/ 64 kB!) ---
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    IN PMD_RAM256_PORT
+    CPI 33H
+    JNZ .NO_256K
+    XRA A
+    OUT PMD_RAM256_PORT
+    IN PMD_RAM256_PORT
+    ORA A
+    JNZ .NO_256K
+    ; Copy GRT_B1_BASE..GRT_B1_END into PG04 (C000H..)
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
+    LXI H, GRT_B1_BASE
+    LXI D, 0C000H
+    LXI B, GRT_B1_END - GRT_B1_BASE
+.CP_B1:
+    MOV A, B
+    ORA C
+    JZ .CP_DONE
+    MOV A, M
+    STAX D
+    INX H
+    INX D
+    DCX B
+    JMP .CP_B1
+.CP_DONE:
+    ; Apply compact PRL delta relocation table inside PG04
+    LXI D, GRT_RELOC_TBL
+    LXI H, 0BFFFH               ; 0C000H - 1 so delta=1 patches 0C000H
+.REL_L:
+    LDAX D
+    INX D
+    ORA A
+    JZ .REL_DONE
+    CPI 255
+    JZ .REL_SKIP
+    MOV C, A
+    MVI B, 0
+    DAD B
+    PUSH D
+    LXI B, 0C000H - GRT_B1_BASE
+    MOV A, M
+    ADD C
+    MOV M, A
+    INX H
+    MOV A, M
+    ADC B
+    MOV M, A
+    DCX H
+    POP D
+    JMP .REL_L
+.REL_SKIP:
+    LXI B, 254
+    DAD B
+    JMP .REL_L
+.REL_DONE:
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+    ; Patch all GRT_B1_STUBS: JMP -> CALL GRT_BANK_TRAMP
+    LXI H, GRT_B1_STUBS
+    MVI B, GRT_B1_STUB_COUNT
+.PAT_L:
+    MVI M, 0CDH                 ; CALL opcode
+    INX H
+    MVI M, LOW(GRT_BANK_TRAMP)
+    INX H
+    MVI M, HIGH(GRT_BANK_TRAMP)
+    INX H
+    INX H                       ; Skip DW B1_PG04_*
+    INX H
+    DCR B
+    JNZ .PAT_L
+    ; Reclaim GRT_B1_BASE..RT_END_MARKER (~7.8 kB!) into RT_LO_HEAP!
+    LXI H, GRT_B1_BASE
+    SHLD RT_LO_HEAP_PTR
+    LXI H, RT_END_MARKER
+    SHLD RT_LO_HEAP_END
+.NO_256K:
     ; Reserve 256 bytes for stack + 528 bytes for CP/M file slots (#1..#3)
+    LHLD RT_ERR_SP
     LXI D, -(0100H + RT_FIO_TOTAL_SZ)
     DAD D
     CALL RT_FIO_INIT            ; Preserves HL (= STR_TOP!)
     PUSH H                      ; Save STR_TOP
+    ; Route RT_PUTCH file output through GRT_RES stubs (bank-safe on 256 kB!)
+    LXI H, RT_FIO_OUT_CH
+    SHLD RT_FIO_OUT_PTR
+    LXI H, RT_FIO_GET_COL
+    SHLD RT_FIO_COL_PTR
     XRA A
     STA RT_OPT_BASE
     STA RT_TRACE_ON
@@ -95,15 +196,16 @@ RT_STARTUP:
 RT_END_PROG:
     CALL RT_FIO_CLOSE_ALL
     CALL RT_RESTORE_CUR
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 ; ----------------------------------------------------------------------------
 ; RT_ERR_STOP: Print "?RT Error" and exit to CP/M
 ; ----------------------------------------------------------------------------
 RT_ERR_STOP:
+    CALL GRT_BANK_RESTORE_BASE
     LXI H, .MSG
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 .MSG: DB "?RT Error", CH_CR, CH_LF, 0
 
 ; ----------------------------------------------------------------------------
@@ -478,8 +580,46 @@ RT_ARR_DIM:
     DAD H                       ; *2
 .SZ2:
     DAD H                       ; *2 -> HL = total_bytes
-    ; Allocate from RT_HEAP_PTR and zero-fill
+    ; Allocate from reclaimed 256 kB low heap (RT_LO_HEAP) first if it fits!
     XCHG                        ; DE = total_bytes
+    LHLD RT_LO_HEAP_END
+    MOV A, H
+    ORA L
+    JZ .ALLOC_HI
+    LHLD RT_LO_HEAP_PTR
+    PUSH H                      ; Save candidate lo_ptr
+    DAD D                       ; HL = lo_ptr + total_bytes
+    JC .LO_NO
+    PUSH D                      ; Save total_bytes
+    XCHG                        ; DE = new_lo_ptr
+    LHLD RT_LO_HEAP_END
+    MOV A, L
+    SUB E
+    MOV A, H
+    SBB D
+    POP D                       ; Restore total_bytes
+    JC .LO_NO
+    ; Fits in RT_LO_HEAP! Zero-fill [lo_ptr .. lo_ptr + total_bytes)
+    POP H                       ; HL = lo_ptr
+    PUSH H                      ; Save data_ptr
+    MOV B, D
+    MOV C, E
+.ZLO:
+    MOV A, B
+    ORA C
+    JZ .ZLO_D
+    MVI M, 0
+    INX H
+    DCX B
+    JMP .ZLO
+.ZLO_D:
+    SHLD RT_LO_HEAP_PTR
+    SHLD .ARR_END_TMP
+    JMP .ARR_HDR
+.LO_NO:
+    POP H                       ; Discard lo_ptr
+.ALLOC_HI:
+    ; Allocate from upper TPA RT_HEAP_PTR and zero-fill
     LHLD RT_HEAP_PTR
     PUSH H                      ; Save data_ptr
     MOV B, D
@@ -498,6 +638,7 @@ RT_ARR_DIM:
     LXI D, 64
     DAD D
     SHLD STR_LIMIT
+.ARR_HDR:
     POP D                       ; DE = data_ptr
     POP B                       ; BC = dim2_count
     POP PSW                     ; A = elem_size
@@ -555,7 +696,7 @@ RT_ARR_ELEM1:
     PUSH D
     LXI D, 4
     DAD D
-    MOV B, A                    ; B = elem_size (2 or 4)
+    MOV B, M                    ; B = elem_size (2 or 4)
     POP D                       ; DE = data_ptr
     POP H                       ; HL = idx1
     LDA RT_OPT_BASE
@@ -691,7 +832,16 @@ RT_FRE_MEM:
     XCHG
     LHLD STR_PTR
     XCHG                        ; DE = STR_PTR, HL = RT_HEAP_PTR
-    JMP RT_ISUB
+    CALL RT_ISUB                ; HL = upper free bytes
+    PUSH H
+    LHLD RT_LO_HEAP_PTR
+    XCHG
+    LHLD RT_LO_HEAP_END
+    XCHG                        ; DE = RT_LO_HEAP_END, HL = RT_LO_HEAP_PTR
+    CALL RT_ISUB                ; HL = reclaimed 256 kB low heap free bytes (0 on 64 kB)
+    POP D
+    DAD D
+    RET
 
 ; ----------------------------------------------------------------------------
 ; RT_ENUM_STRS: String GC root enumerator for compiled .COM programs!
@@ -1302,6 +1452,7 @@ RT_ERROR_STMT:
 
 ; Raise runtime error code A (1..254); top-of-stack return addr -> RT_RESUME_NEXT
 RT_RAISE_ERR:
+    CALL GRT_BANK_RESTORE_BASE
     MOV B, A
     POP H
     SHLD RT_RESUME_NEXT
@@ -1613,6 +1764,161 @@ RT_ARR_BASE:
 .AB_OK:
     XCHG                        ; HL = data_ptr
     RET
+
+; ----------------------------------------------------------------------------
+; 256 kB RAM Expansion Bank Trampoline & 46 Bank-1 Entry Stubs (resident REG0)
+; On stock 64 kB: stubs execute JMP directly into embedded GRT_B1_BASE code.
+; On 256 kB: RT_STARTUP relocates GRT_B1 to PG04 (C000H) and patches each stub
+; from JMP -> CALL GRT_BANK_TRAMP, freeing GRT_B1_BASE..RT_END_MARKER (~7.8 kB)!
+; ----------------------------------------------------------------------------
+GRT_BANK_RESTORE_BASE:
+    PUSH PSW
+    LDA RT_BANK_CUR
+    ORA A
+    JZ .BR_OK
+    XRA A
+    STA RT_BANK_CUR
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+.BR_OK:
+    POP PSW
+    RET
+
+GRT_BANK_TRAMP:
+    XTHL                        ; HL = ptr to DW B1_PG04_*; [SP] = caller HL
+    PUSH PSW
+    MOV A, M
+    STA .DO_TGT + 1
+    INX H
+    MOV A, M
+    STA .DO_TGT + 2
+    LDA RT_BANK_CUR
+    ORA A
+    JNZ .IN_BANK
+    MVI A, 1
+    STA RT_BANK_CUR
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
+    POP PSW
+    POP H
+    CALL .DO_TGT
+.BANK_RET:
+    PUSH PSW
+    XRA A
+    STA RT_BANK_CUR
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+    POP PSW
+    RET
+.IN_BANK:
+    POP PSW
+    POP H
+.DO_TGT:
+    JMP 0000H
+
+GRT_B1_STUB_COUNT EQU 46
+GRT_B1_STUBS:
+RT_ITOF:            JMP B1_64K_RT_ITOF
+                    DW  B1_PG04_RT_ITOF
+RT_FTOI:            JMP B1_64K_RT_FTOI
+                    DW  B1_PG04_RT_FTOI
+RT_FADD:            JMP B1_64K_RT_FADD
+                    DW  B1_PG04_RT_FADD
+RT_FSUB:            JMP B1_64K_RT_FSUB
+                    DW  B1_PG04_RT_FSUB
+RT_FMUL:            JMP B1_64K_RT_FMUL
+                    DW  B1_PG04_RT_FMUL
+RT_FDIV:            JMP B1_64K_RT_FDIV
+                    DW  B1_PG04_RT_FDIV
+RT_FCMP:            JMP B1_64K_RT_FCMP
+                    DW  B1_PG04_RT_FCMP
+RT_FFLOOR:          JMP B1_64K_RT_FFLOOR
+                    DW  B1_PG04_RT_FFLOOR
+RT_FFIX:            JMP B1_64K_RT_FFIX
+                    DW  B1_PG04_RT_FFIX
+RT_ATOF:            JMP B1_64K_RT_ATOF
+                    DW  B1_PG04_RT_ATOF
+RT_FTOA:            JMP B1_64K_RT_FTOA
+                    DW  B1_PG04_RT_FTOA
+RT_FSQR:            JMP B1_64K_RT_FSQR
+                    DW  B1_PG04_RT_FSQR
+RT_FSIN:            JMP B1_64K_RT_FSIN
+                    DW  B1_PG04_RT_FSIN
+RT_FCOS:            JMP B1_64K_RT_FCOS
+                    DW  B1_PG04_RT_FCOS
+RT_FTAN:            JMP B1_64K_RT_FTAN
+                    DW  B1_PG04_RT_FTAN
+RT_FATN:            JMP B1_64K_RT_FATN
+                    DW  B1_PG04_RT_FATN
+RT_FLOG:            JMP B1_64K_RT_FLOG
+                    DW  B1_PG04_RT_FLOG
+RT_FEXP:            JMP B1_64K_RT_FEXP
+                    DW  B1_PG04_RT_FEXP
+RT_FPOW:            JMP B1_64K_RT_FPOW
+                    DW  B1_PG04_RT_FPOW
+RT_FRND:            JMP B1_64K_RT_FRND
+                    DW  B1_PG04_RT_FRND
+RT_FIO_INIT:        JMP B1_64K_RT_FIO_INIT
+                    DW  B1_PG04_RT_FIO_INIT
+RT_FIO_OPEN:        JMP B1_64K_RT_FIO_OPEN
+                    DW  B1_PG04_RT_FIO_OPEN
+RT_FIO_CLOSE:       JMP B1_64K_RT_FIO_CLOSE
+                    DW  B1_PG04_RT_FIO_CLOSE
+RT_FIO_CLOSE_ALL:   JMP B1_64K_RT_FIO_CLOSE_ALL
+                    DW  B1_PG04_RT_FIO_CLOSE_ALL
+RT_FIO_SET_OUT:     JMP B1_64K_RT_FIO_SET_OUT
+                    DW  B1_PG04_RT_FIO_SET_OUT
+RT_FIO_END_OUT:     JMP B1_64K_RT_FIO_END_OUT
+                    DW  B1_PG04_RT_FIO_END_OUT
+RT_FIO_PREP_IN:     JMP B1_64K_RT_FIO_PREP_IN
+                    DW  B1_PG04_RT_FIO_PREP_IN
+RT_FIO_INPUT_NUM:   JMP B1_64K_RT_FIO_INPUT_NUM
+                    DW  B1_PG04_RT_FIO_INPUT_NUM
+RT_FIO_INPUT_STR:   JMP B1_64K_RT_FIO_INPUT_STR
+                    DW  B1_PG04_RT_FIO_INPUT_STR
+RT_FIO_LINE_INPUT:  JMP B1_64K_RT_FIO_LINE_INPUT
+                    DW  B1_PG04_RT_FIO_LINE_INPUT
+RT_FIO_INPUT_S:     JMP B1_64K_RT_FIO_INPUT_S
+                    DW  B1_PG04_RT_FIO_INPUT_S
+RT_FIO_EOF:         JMP B1_64K_RT_FIO_EOF
+                    DW  B1_PG04_RT_FIO_EOF
+RT_FIO_LOC:         JMP B1_64K_RT_FIO_LOC
+                    DW  B1_PG04_RT_FIO_LOC
+RT_FIO_LOF:         JMP B1_64K_RT_FIO_LOF
+                    DW  B1_PG04_RT_FIO_LOF
+RT_FIO_FIELD_START: JMP B1_64K_RT_FIO_FIELD_START
+                    DW  B1_PG04_RT_FIO_FIELD_START
+RT_FIO_FIELD_BIND:  JMP B1_64K_RT_FIO_FIELD_BIND
+                    DW  B1_PG04_RT_FIO_FIELD_BIND
+RT_FIO_GET:         JMP B1_64K_RT_FIO_GET
+                    DW  B1_PG04_RT_FIO_GET
+RT_FIO_PUT:         JMP B1_64K_RT_FIO_PUT
+                    DW  B1_PG04_RT_FIO_PUT
+RT_FIO_KILL:        JMP B1_64K_RT_FIO_KILL
+                    DW  B1_PG04_RT_FIO_KILL
+RT_FIO_OUT_CH:      JMP B1_64K_RT_FIO_OUT_CH
+                    DW  B1_PG04_RT_FIO_OUT_CH
+RT_FIO_GET_COL:     JMP B1_64K_RT_FIO_GET_COL
+                    DW  B1_PG04_RT_FIO_GET_COL
+RT_USING_INIT:      JMP B1_64K_RT_USING_INIT
+                    DW  B1_PG04_RT_USING_INIT
+RT_USING_SCAN:      JMP B1_64K_RT_USING_SCAN
+                    DW  B1_PG04_RT_USING_SCAN
+RT_USING_NUM:       JMP B1_64K_RT_USING_NUM
+                    DW  B1_PG04_RT_USING_NUM
+RT_USING_STR:       JMP B1_64K_RT_USING_STR
+                    DW  B1_PG04_RT_USING_STR
+RT_USING_FLUSH:     JMP B1_64K_RT_USING_FLUSH
+                    DW  B1_PG04_RT_USING_FLUSH
+
+; Embedded 64 kB Bank-1 runtime + PRL delta relocation table (reclaimed on 256 kB!)
+        INCLUDE "grt_b1_blob.inc"
 
 RT_END_MARKER:
         END

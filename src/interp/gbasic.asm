@@ -10,20 +10,25 @@
         INCLUDE "tokens.inc"
         INCLUDE "cpm_io.asm"
         INCLUDE "int16.asm"
+        INCLUDE "float32_regs.asm"
         INCLUDE "float32.asm"
         INCLUDE "float32_fmt.asm"
         INCLUDE "math32.asm"
         INCLUDE "strings.asm"
         INCLUDE "fileio.asm"
-        INCLUDE "using.asm"
         INCLUDE "sound.asm"
         INCLUDE "vram_gfx.asm"
-        INCLUDE "tokenizer.asm"
         INCLUDE "vars.asm"
-        INCLUDE "expr.asm"
-        INCLUDE "exec.asm"
-        INCLUDE "files.asm"
-        INCLUDE "editor.asm"
+
+; --- Shared Execution & Expression State (resident in REG0 for bank safety) ---
+TXTPTR:         DW 0            ; Current execution pointer inside tokenized line
+CUR_LINE_PTR:   DW 0            ; Pointer to current line header (0 = direct mode)
+CUR_LINE_NUM:   DW 0            ; Current line number (0FFFFH = direct mode)
+DATA_PTR:       DW 0            ; Byte pointer inside DATA statement (0 = need next DATA)
+RUNNING:        DB 0            ; 1 = running program, 0 = direct mode
+VAL_TYPE:       DB 0
+IVAL:           DW 0
+SVAL:           DW 0
 
 ; --- Program Memory Pointers ---
 PROG_START_PTR: DW PROG_MEM
@@ -121,7 +126,8 @@ MSG_ERR_TAIL:
 ; Otherwise print "?XX Error [in linenum]" and return cleanly to REPL.
 ; ----------------------------------------------------------------------------
 RAISE_ERR_CODE:
-    ; Always restore output to console
+    ; Always restore base PG03+ROM bank and console output (errors may come from PG04!)
+    CALL BANK_RESTORE_BASE
     MOV B, A
     XRA A
     STA RT_OUT_DEV
@@ -158,8 +164,8 @@ RAISE_ERR_CODE:
     MVI A, 1
     STA RUNNING
     LHLD ERR_TRAP_LINE
-    CALL JUMP_TO_LINE
-    CALL RUN_LOOP
+    CALL B_JUMP_TO_LINE
+    CALL B_RUN_LOOP
     JMP REPL_OK_RETURN
 
 PRINT_ERR_HALT:
@@ -224,9 +230,9 @@ PRINT_ERR_HALT:
 ; ----------------------------------------------------------------------------
 REPL_AUTO_RUN:
     CALL PROG_INIT
-    CALL LOAD_FROM_FCB
+    CALL B_LOAD_FROM_FCB
     CALL CMD_RUN_START
-    CALL RUN_LOOP
+    CALL B_RUN_LOOP
     JMP REPL_OK_RETURN
 
 REPL_START_INTERACTIVE:
@@ -237,11 +243,13 @@ REPL_START_INTERACTIVE:
 ; REPL Loop
 ; ----------------------------------------------------------------------------
 REPL_OK_RETURN:
+    CALL BANK_RESTORE_BASE
     LHLD TOP_STACK
     SPHL
     LXI H, MSG_OK
     CALL RT_PUTS_Z
 REPL_TOP:
+    CALL BANK_RESTORE_BASE
     LHLD TOP_STACK
     SPHL
     XRA A
@@ -268,15 +276,15 @@ REPL_TOP:
     ORA A
     JZ .PROMPT_LOOP
     CPI CH_EOF
-    JZ CPM_WBOOT
+    JZ RT_WBOOT
     CALL IS_DIGIT
     JC .EDIT_PROG_LINE
     ; Direct-mode statement: tokenize into TOK_BUF and execute!
     LXI D, TOK_BUF
-    CALL TOKENIZE_LINE
+    CALL B_TOKENIZE_LINE
     LXI H, TOK_BUF
     SHLD TXTPTR
-    CALL RUN_LOOP
+    CALL B_RUN_LOOP
     JMP REPL_OK_RETURN
 .EDIT_PROG_LINE:
     CALL STORE_ASCII_LINE
@@ -288,7 +296,7 @@ REPL_TOP:
 
 ; Helper for autoload
 CMD_RUN_START:
-    CALL EXEC_RESET_STACKS
+    CALL B_EXEC_RESET_STACKS
     CALL VARS_CLEAR
     LHLD PROG_START_PTR
     MOV E, M
@@ -314,11 +322,10 @@ CMD_RUN_START:
     RET
 
 ; ----------------------------------------------------------------------------
-; PROG_INIT: Initialize empty program (DW 0000H at PROG_MEM) & clear vars
+; PROG_INIT: Initialize empty program (DW 0000H at PROG_START_PTR) & clear vars
 ; ----------------------------------------------------------------------------
 PROG_INIT:
-    LXI H, PROG_MEM
-    SHLD PROG_START_PTR
+    LHLD PROG_START_PTR
     SHLD PROG_END
     MVI M, 0
     INX H
@@ -384,7 +391,7 @@ STORE_ASCII_LINE:
     JMP VARS_CLEAR
 .DO_INS:
     LXI D, TOK_BUF
-    CALL TOKENIZE_LINE          ; C = tok_len (excluding NUL)
+    CALL B_TOKENIZE_LINE        ; C = tok_len (excluding NUL)
     POP H                       ; HL = line_num
     PUSH H
     PUSH B
@@ -629,11 +636,175 @@ RELINK_LINES:
 
 TOP_STACK:      DW 0A000H
 
+; ----------------------------------------------------------------------------
+; SKIP_SP: Skip spaces at TXTPTR, returns A = current byte, HL = TXTPTR
+; ----------------------------------------------------------------------------
+SKIP_SP:
+    LHLD TXTPTR
+.L:
+    MOV A, M
+    CPI ' '
+    JNZ .DONE
+    INX H
+    JMP .L
+.DONE:
+    SHLD TXTPTR
+    RET
+
+; ----------------------------------------------------------------------------
+; Bank-safe PEEK / POKE / machine-code CALL wrappers (resident in REG0)
+; ----------------------------------------------------------------------------
+RT_PEEK_BYTE:
+    MOV A, H
+    CPI 0C0H
+    JNC .PK_HI
+    MOV A, M
+    RET
+.PK_HI:
+    PUSH H
+    CALL GFX_ENTER_VRAM
+    POP H
+    MOV A, M
+    PUSH PSW
+    CALL GFX_LEAVE_VRAM
+    POP PSW
+    RET
+
+RT_POKE_BYTE:
+    PUSH PSW
+    MOV A, D
+    CPI 0C0H
+    JNC .PO_HI
+    POP PSW
+    STAX D
+    RET
+.PO_HI:
+    CALL GFX_ENTER_VRAM
+    POP PSW
+    STAX D
+    JMP GFX_LEAVE_VRAM
+
+RT_CALL_MC:
+    PUSH PSW
+    LDA RT_BANK_CUR
+    ORA A
+    JZ .MC_RAW
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+    POP PSW
+    CALL .MC_JMP
+    PUSH PSW
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
+    POP PSW
+    RET
+.MC_RAW:
+    POP PSW
+.MC_JMP:
+    DB 0C3H                     ; JMP (RT_MC_ADDR)
+RT_MC_ADDR:
+    DW 0
+
+; ----------------------------------------------------------------------------
+; 256 kB RAM Expansion Bank Trampoline & 6 Entry Stubs (resident in REG0)
+; On stock 64 kB: stubs execute JMP directly into built-in BANK1_BASE code.
+; On 256 kB with GBASIC.OVL loaded into PG04: GBASIC_START patches each stub's
+; first 3 bytes from JMP -> CALL BANK_TRAMP, activating the DW 0C00xH vectors!
+; ----------------------------------------------------------------------------
+BANK_RESTORE_BASE:
+    PUSH PSW
+    LDA RT_BANK_CUR
+    ORA A
+    JZ .BRB_OK
+    XRA A
+    STA RT_BANK_CUR
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+.BRB_OK:
+    POP PSW
+    RET
+
+BANK_TRAMP:
+    XTHL                        ; HL = ptr to DW 0C00xH; [SP] = caller HL
+    PUSH PSW
+    MOV A, M
+    STA .DO_TGT + 1
+    INX H
+    MOV A, M
+    STA .DO_TGT + 2
+    LDA RT_BANK_CUR
+    ORA A
+    JNZ .IN_BANK                ; Nested call: already in PG04, tail-jump!
+    MVI A, 1
+    STA RT_BANK_CUR
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL                ; PC4 = 0 (AllRAM ON)
+    MVI A, 34H                  ; Map PG04 into REG3 (C000H..FFFFH)
+    OUT PMD_RAM256_PORT
+    POP PSW
+    POP H
+    CALL .DO_TGT                ; Push .BANK_RET and call PG04 vector
+.BANK_RET:
+    PUSH PSW                    ; Preserve return A and all flags!
+    XRA A
+    STA RT_BANK_CUR
+    MVI A, 33H                  ; Restore PG03 into REG3
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL                ; PC4 = 1 (Monitor ROM ON)
+    POP PSW
+    RET
+.IN_BANK:
+    POP PSW
+    POP H
+.DO_TGT:
+    JMP 0000H
+
+BANK_STUB_COUNT EQU 6
+BANK_STUBS_START:
+B_TOKENIZE_LINE:
+    JMP TOKENIZE_LINE
+    DW 0C000H
+B_EXEC_RESET_STACKS:
+    JMP EXEC_RESET_STACKS
+    DW 0C003H
+B_RUN_LOOP:
+    JMP RUN_LOOP
+    DW 0C006H
+B_JUMP_TO_LINE:
+    JMP JUMP_TO_LINE
+    DW 0C009H
+B_LOAD_FROM_FCB:
+    JMP LOAD_FROM_FCB
+    DW 0C00CH
+B_EVAL_INT:
+    JMP EVAL_INT
+    DW 0C00FH
+
 ; ============================================================================
-; Start of dynamic BASIC program storage (PROG_MEM).
-; One-time startup code & banner live RIGHT HERE and are immediately reclaimed
-; into free BASIC program RAM once GBASIC_START jumps to REPL_START_INTERACTIVE
-; or REPL_AUTO_RUN! (Classic MBASIC-80 memory trick: ~220 B free RAM!)
+; Bank-1 Interpreter Modules (built-in 64 kB copy).
+; When 256 kB RAM + matching GBASIC.OVL are present, GBASIC_START loads the
+; C000H-assembled overlay into PG04 and reclaims BANK1_BASE..PROG_MEM (~15 kB!)
+; directly into BASIC program memory (PROG_START_PTR = BANK1_BASE).
+; ============================================================================
+BANK1_BASE:
+        INCLUDE "using.asm"
+        INCLUDE "tokenizer.asm"
+        INCLUDE "expr.asm"
+        INCLUDE "exec.asm"
+        INCLUDE "files.asm"
+        INCLUDE "editor.asm"
+
+; ============================================================================
+; Start of dynamic BASIC program storage on 64 kB machines (PROG_MEM).
+; One-time startup code, 256 kB autoloader & banner live RIGHT HERE and are
+; immediately reclaimed into free BASIC RAM once GBASIC_START finishes!
 ; ============================================================================
 PROG_MEM:
 GBASIC_START:
@@ -644,6 +815,7 @@ GBASIC_START:
     ; Parse raw CP/M command tail (0080H) for optional /F:0..3 and startup .BAS
     XRA A
     STA .HAS_FILE
+    STA .HAS_256K
     MVI A, RT_FIO_MAX
     STA RT_FIO_LIMIT
     LDA CPM_DMA
@@ -730,18 +902,147 @@ GBASIC_START:
     SHLD STR_ENUM_PTR
     CALL VARS_RESET_TYPES
     CALL RT_RESET_USR
-    CALL EXEC_RESET_STACKS
+
+    ; --- Optional PMD 85-3 256 kB RAM auto-detect & GBASIC.OVL autoloader ---
+    MVI A, 33H                  ; Probe port 6DH (33H & 00H both map base PG00..03)
+    OUT PMD_RAM256_PORT
+    IN PMD_RAM256_PORT
+    CPI 33H
+    JNZ .OVL_DONE
+    XRA A
+    OUT PMD_RAM256_PORT
+    IN PMD_RAM256_PORT
+    ORA A
+    JNZ .OVL_DONE
+
+    ; 256 kB RAM detected! Try opening GBASIC.OVL on current drive, then A:
+    MVI C, BDOS_OPEN
+    LXI D, .OVL_FCB
+    CALL CPM_BDOS
+    CPI 0FFH
+    JNZ .OVL_OPENED
+    MVI A, 1                    ; Retry on drive A:
+    STA .OVL_FCB
+    MVI C, BDOS_OPEN
+    LXI D, .OVL_FCB
+    CALL CPM_BDOS
+    CPI 0FFH
+    JZ .OVL_DONE
+
+.OVL_OPENED:
+    MVI C, BDOS_SETDMA
+    LXI D, CPM_DMA
+    CALL CPM_BDOS
+    LXI H, 0C000H               ; Destination inside PG04
+    MVI A, 128                  ; Max 128 sectors (16,384 bytes)
+    STA .OVL_SEC
+.OVL_RD:
+    PUSH H
+    MVI C, BDOS_READSEQ
+    LXI D, .OVL_FCB
+    CALL CPM_BDOS
+    POP H
+    ORA A
+    JNZ .OVL_EOF
+    ; Copy 128 bytes from CPM_DMA -> PG04:(HL)
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H                  ; Map PG04 into REG3
+    OUT PMD_RAM256_PORT
+    LXI D, CPM_DMA
+    MVI C, 128
+.OVL_CP:
+    LDAX D
+    MOV M, A
+    INX D
+    INX H
+    DCR C
+    JNZ .OVL_CP
+    MVI A, 33H                  ; Restore PG03 + ROM before next BDOS call
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+    LDA .OVL_SEC
+    DCR A
+    STA .OVL_SEC
+    JNZ .OVL_RD
+.OVL_EOF:
+    MVI C, BDOS_CLOSE
+    LXI D, .OVL_FCB
+    CALL CPM_BDOS
+
+    ; Verify 8-byte build signature at PG04:0C012H ("GB25" + BANK1_BASE + PROG_MEM)
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
+    LXI H, 0C012H
+    LXI D, .OVL_SIG
+    MVI B, 8
+.OVL_CHK:
+    LDAX D
+    CMP M
+    JNZ .OVL_BAD
+    INX H
+    INX D
+    DCR B
+    JNZ .OVL_CHK
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+
+    ; Valid GBASIC.OVL loaded! Patch the 6 B_* stubs: JMP -> CALL BANK_TRAMP
+    LXI H, BANK_STUBS_START
+    MVI B, BANK_STUB_COUNT
+.OVL_PATCH:
+    MVI M, 0CDH                 ; CALL opcode
+    INX H
+    MVI M, LOW(BANK_TRAMP)
+    INX H
+    MVI M, HIGH(BANK_TRAMP)
+    INX H
+    INX H                       ; Skip DW 0C00xH
+    INX H
+    DCR B
+    JNZ .OVL_PATCH
+
+    ; Reclaim BANK1_BASE..PROG_MEM (~15 kB) into BASIC program memory!
+    LXI H, BANK1_BASE
+    SHLD PROG_START_PTR
+    SHLD PROG_END
+    MVI A, 1
+    STA .HAS_256K
+    JMP .OVL_DONE
+
+.OVL_BAD:
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+
+.OVL_DONE:
+    CALL B_EXEC_RESET_STACKS
 
     LDA .HAS_FILE
     ORA A
     JNZ REPL_AUTO_RUN
 
-    ; Interactive startup: print banner & free bytes (STR_TOP - (PROG_MEM + 2))
+    ; Interactive startup: print banner & free bytes (STR_TOP - (PROG_START_PTR + 2))
     LXI H, MSG_BANNER
     CALL RT_PUTS_Z
+    LDA .HAS_256K
+    ORA A
+    JZ .NO_TAG
+    LXI H, MSG_256K
+    CALL RT_PUTS_Z
+.NO_TAG:
+    CALL RT_CRLF
     LHLD STR_TOP
     XCHG                        ; DE = STR_TOP
-    LXI H, PROG_MEM + 2         ; HL = initial HEAP_END after PROG_INIT
+    LHLD PROG_START_PTR
+    INX H
+    INX H                       ; HL = initial HEAP_END after PROG_INIT
     CALL RT_ISUB                ; HL = DE - HL
     LXI D, STR_NUMBUF
     MVI A, 0
@@ -753,8 +1054,19 @@ GBASIC_START:
     JMP REPL_START_INTERACTIVE
 
 .HAS_FILE:  DB 0
+.HAS_256K:  DB 0
+.OVL_SEC:   DB 0
+.OVL_SIG:
+    DB "GB25"
+    DW BANK1_BASE
+    DW PROG_MEM
+.OVL_FCB:
+    DB 0, "GBASIC  OVL"
+    DS 24
 MSG_BANNER:
-    DB "GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)", CH_CR, CH_LF, 0
+    DB "GRAFBAS 1.1 (PMD 85-3 / MIKROS 2.2)", 0
+MSG_256K:
+    DB " [256kB]", 0
 MSG_BYTES:
     DB " Bytes free", CH_CR, CH_LF, 0
         END

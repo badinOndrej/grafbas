@@ -12,9 +12,23 @@ C_MAX_DATA      EQU 1024
 C_MAX_FOR       EQU 12
 C_MAX_WHILE     EQU 12
 
+; --- Dynamic Table Bases & Limits (64 kB TPA defaults; expanded to PG04 on 256 kB!) ---
+C_SYM_BASE:     DW C_SYM_TBL
+C_SYM_MAX:      DW C_MAX_SYMS
+C_LINE_BASE:    DW C_LINE_TBL
+C_LINE_MAX:     DW C_MAX_LINES
+C_LFIX_BASE:    DW C_LFIX_TBL
+C_LFIX_MAX:     DW C_MAX_LFIX
+C_VFIX_BASE:    DW C_VFIX_TBL
+C_VFIX_MAX:     DW C_MAX_VFIX
+C_DATA_BASE:    DW C_DATA_BUF
+C_DATA_LIM:     DW C_DATA_BUF + C_MAX_DATA - 2
+C_STR_BASE:     DW C_STR_TBL
+C_CODE_BASE:    DW C_CODE_BUF
+
 ; --- Codegen State ---
-C_CODE_PTR:     DW C_CODE_BUF   ; Next emit address inside C_CODE_BUF
-C_CODE_LIMIT:   DW 9C00H        ; Max address for C_CODE_BUF (set from TPA)
+C_CODE_PTR:     DW C_CODE_BUF   ; Next emit address inside code buffer
+C_CODE_LIMIT:   DW 9C00H        ; Max address for code buffer (set from TPA)
 C_DATA_PTR:     DW C_DATA_BUF   ; Next byte in packed DATA buffer
 C_VAR_NEXT:     DW 0            ; Next static variable byte offset (starts at 0)
 C_SYM_CNT:      DW 0
@@ -46,9 +60,9 @@ C_ID_BUF:       DS 14
 ; CG_INIT: Initialize all compiler tables and pointers
 ; ----------------------------------------------------------------------------
 CG_INIT:
-    LXI H, C_CODE_BUF
+    LHLD C_CODE_BASE
     SHLD C_CODE_PTR
-    LXI H, C_DATA_BUF
+    LHLD C_DATA_BASE
     SHLD C_DATA_PTR
     LXI H, 0
     SHLD C_VAR_NEXT
@@ -135,10 +149,11 @@ EMIT_LXI_B:
     MVI A, 01H
     JMP EMIT_OP_W
 
-; C_CUR_OFF: Return current offset inside C_CODE_BUF in HL
+; C_CUR_OFF: Return current offset inside code buffer in HL
 C_CUR_OFF:
+    LHLD C_CODE_BASE
+    XCHG
     LHLD C_CODE_PTR
-    LXI D, C_CODE_BUF
     MOV A, L
     SUB E
     MOV L, A
@@ -159,10 +174,10 @@ C_CUR_TARGET_PC:
 EMIT_VAR_OP:
     CALL EMIT_B
     PUSH H                      ; Save var_off
-    ; Record current code offset in C_VFIX_TBL
+    ; Record current code offset in VFIX table
     LHLD C_VFIX_CNT
     XCHG
-    LXI H, C_MAX_VFIX
+    LHLD C_VFIX_MAX
     CALL RT_ICMP                ; cnt vs MAX
     JNC CERR_MEM
     XCHG                        ; HL = cnt
@@ -171,9 +186,10 @@ EMIT_VAR_OP:
     SHLD C_VFIX_CNT
     POP H
     DAD H                       ; * 2
-    LXI D, C_VFIX_TBL
+    XCHG
+    LHLD C_VFIX_BASE
     DAD D
-    PUSH H                      ; Save slot ptr in C_VFIX_TBL
+    PUSH H                      ; Save slot ptr in VFIX table
     CALL C_CUR_OFF              ; HL = patch offset
     XCHG                        ; DE = patch offset
     POP H                       ; HL = slot ptr
@@ -202,7 +218,7 @@ C_DEF_LINE:
     PUSH H
     LHLD C_LINE_CNT
     XCHG
-    LXI H, C_MAX_LINES
+    LHLD C_LINE_MAX
     CALL RT_ICMP
     JNC CERR_MEM
     XCHG
@@ -212,7 +228,8 @@ C_DEF_LINE:
     POP H
     DAD H
     DAD H                       ; * 4
-    LXI D, C_LINE_TBL
+    XCHG
+    LHLD C_LINE_BASE
     DAD D                       ; HL -> entry [linenum(2), code_off(2)]
     POP D                       ; DE = linenum
     MOV M, E
@@ -238,7 +255,7 @@ C_EMIT_LINE_WORD:
     PUSH H                      ; Save target linenum
     LHLD C_LFIX_CNT
     XCHG
-    LXI H, C_MAX_LFIX
+    LHLD C_LFIX_MAX
     CALL RT_ICMP
     JNC CERR_MEM
     XCHG
@@ -248,7 +265,8 @@ C_EMIT_LINE_WORD:
     POP H
     DAD H
     DAD H                       ; * 4
-    LXI D, C_LFIX_TBL
+    XCHG
+    LHLD C_LFIX_BASE
     DAD D                       ; HL -> [patch_off(2), target_linenum(2)]
     PUSH H
     CALL C_CUR_OFF              ; HL = patch_off
@@ -267,8 +285,9 @@ C_EMIT_LINE_WORD:
 
 ; C_PATCH_HERE: Patch 16-bit target PC at code_buf offset HL to current target PC!
 C_PATCH_HERE:
-    LXI D, C_CODE_BUF
-    DAD D                       ; HL -> word inside C_CODE_BUF
+    XCHG
+    LHLD C_CODE_BASE
+    DAD D                       ; HL -> word inside code buffer
     PUSH H
     CALL C_CUR_TARGET_PC        ; HL = current runtime target PC
     XCHG                        ; DE = target PC
@@ -357,13 +376,13 @@ C_FIND_OR_ADD_SYM:
     LDA C_ID_TYPE
     ORA B
     STA .WANT_FT                ; (is_arr<<7) | type
-    LXI H, C_SYM_TBL
     LHLD C_SYM_CNT
-    MOV B, L                    ; count (<= 128)
-    LXI H, C_SYM_TBL
+    MOV B, H
+    MOV C, L                    ; BC = 16-bit count (up to 256!)
+    LHLD C_SYM_BASE
 .SCAN:
     MOV A, B
-    ORA A
+    ORA C
     JZ .CREATE
     PUSH B
     PUSH H
@@ -405,16 +424,18 @@ C_FIND_OR_ADD_SYM:
     LXI D, C_SYM_SZ
     DAD D
     POP B
-    DCR B
+    DCX B
     JMP .SCAN
 
 .CREATE:
-    ; Check sym table capacity
+    ; Check sym table capacity (16-bit compare against C_SYM_MAX)
     LHLD C_SYM_CNT
-    MOV A, L
-    CPI C_MAX_SYMS
+    XCHG
+    LHLD C_SYM_MAX
+    CALL RT_ICMP
     JNC CERR_MEM
-    ; Compute new entry ptr = C_SYM_TBL + cnt * 16
+    XCHG                        ; HL = cnt
+    ; Compute new entry ptr = C_SYM_BASE + cnt * 16
     PUSH H
     INX H
     SHLD C_SYM_CNT
@@ -423,7 +444,8 @@ C_FIND_OR_ADD_SYM:
     DAD H
     DAD H
     DAD H                       ; * 16
-    LXI D, C_SYM_TBL
+    XCHG
+    LHLD C_SYM_BASE
     DAD D                       ; HL = new sym entry ptr
     PUSH H
     ; Allocate static bytes: 6 if array, 2 if scalar INT, 4 if scalar FLT/STR
@@ -481,9 +503,10 @@ C_LINK_ALL:
     LXI D, RT_END
     DAD D
     SHLD C_OUT_DATA_BASE        ; DATA_BASE = RT_END + code_len
-    ; DATA_LEN = C_DATA_PTR - C_DATA_BUF (+1 for terminating 00H if non-empty)
+    ; DATA_LEN = C_DATA_PTR - C_DATA_BASE (+1 for terminating 00H if non-empty)
+    LHLD C_DATA_BASE
+    XCHG
     LHLD C_DATA_PTR
-    LXI D, C_DATA_BUF
     MOV A, L
     SUB E
     MOV L, A
@@ -514,7 +537,7 @@ C_LINK_ALL:
     LHLD C_SYM_CNT
     MOV B, H
     MOV C, L
-    LXI H, C_SYM_TBL
+    LHLD C_SYM_BASE
 .SC_LOOP:
     MOV A, B
     ORA C
@@ -556,7 +579,8 @@ C_LINK_ALL:
     MOV A, H
     ORA L
     JZ .ST_TBL_DONE
-    LXI D, C_STR_TBL
+    LHLD C_STR_BASE
+    XCHG
     ; Pass A: string scalars (flags_type == TY_STR)
     MVI A, TY_STR
     CALL C_EMIT_STR_LIST
@@ -565,11 +589,11 @@ C_LINK_ALL:
     CALL C_EMIT_STR_LIST
 .ST_TBL_DONE:
 
-    ; 2. Relocate all variable references in C_VFIX_TBL (add VAR_BASE to each word!)
+    ; 2. Relocate all variable references in VFIX table (add VAR_BASE to each word!)
     LHLD C_VFIX_CNT
     MOV B, H
     MOV C, L
-    LXI H, C_VFIX_TBL
+    LHLD C_VFIX_BASE
 .VLOOP:
     MOV A, B
     ORA C
@@ -578,10 +602,10 @@ C_LINK_ALL:
     MOV E, M
     INX H
     MOV D, M
-    INX H                       ; DE = patch offset in C_CODE_BUF
+    INX H                       ; DE = patch offset in code buffer
     PUSH H                      ; Save table ptr
-    LXI H, C_CODE_BUF
-    DAD D                       ; HL -> 16-bit var_off in C_CODE_BUF
+    LHLD C_CODE_BASE
+    DAD D                       ; HL -> 16-bit var_off in code buffer
     MOV E, M
     INX H
     MOV D, M
@@ -600,11 +624,11 @@ C_LINK_ALL:
     JMP .VLOOP
 .VDONE:
 
-    ; 3. Backpatch all line-number jumps in C_LFIX_TBL!
+    ; 3. Backpatch all line-number jumps in LFIX table!
     LHLD C_LFIX_CNT
     MOV B, H
     MOV C, L
-    LXI H, C_LFIX_TBL
+    LHLD C_LFIX_BASE
 .LLOOP:
     MOV A, B
     ORA C
@@ -613,7 +637,7 @@ C_LINK_ALL:
     MOV E, M
     INX H
     MOV D, M
-    INX H                       ; DE = patch offset in C_CODE_BUF
+    INX H                       ; DE = patch offset in code buffer
     PUSH D
     MOV E, M
     INX H
@@ -624,10 +648,10 @@ C_LINK_ALL:
     CALL C_LOOKUP_LINE          ; Returns HL = target runtime PC (or CERR_LINE!)
     XCHG                        ; DE = target runtime PC
     POP H                       ; Restore fixup table ptr
-    POP B                       ; BC = patch offset in C_CODE_BUF
+    POP B                       ; BC = patch offset in code buffer
     PUSH H
-    LXI H, C_CODE_BUF
-    DAD B                       ; HL -> placeholder word in C_CODE_BUF
+    LHLD C_CODE_BASE
+    DAD B                       ; HL -> placeholder word in code buffer
     MOV M, E
     INX H
     MOV M, D
@@ -666,7 +690,7 @@ C_EMIT_STR_LIST:
     LHLD C_SYM_CNT
     MOV B, H
     MOV C, L
-    LXI H, C_SYM_TBL
+    LHLD C_SYM_BASE
 .EL_L:
     MOV A, B
     ORA C
@@ -712,13 +736,13 @@ C_EMIT_STR_LIST:
     RET
 .EL_WANT: DB 0
 
-; C_LOOKUP_LINE: Find line number HL in C_LINE_TBL -> returns RT_END + off in HL
+; C_LOOKUP_LINE: Find line number HL in LINE table -> returns RT_END + off in HL
 C_LOOKUP_LINE:
     XCHG                        ; DE = target line num
     LHLD C_LINE_CNT
     MOV B, H
     MOV C, L
-    LXI H, C_LINE_TBL
+    LHLD C_LINE_BASE
 .L:
     MOV A, B
     ORA C

@@ -5,20 +5,27 @@ PMD-85-3 / MIKROS 2.2 (CP/M 2.2) simulator.
 """
 
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GBASIC_COM = os.path.join(ROOT, "build", "GBASIC.COM")
+GBASIC_OVL = os.path.join(ROOT, "build", "GBASIC.OVL")
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from pmd_sim import PMD85Simulator
 
 
-def run_gbasic(stdin_text: str, args: str = "", disk_dir=None, max_steps=15_000_000) -> PMD85Simulator:
+def run_gbasic(stdin_text: str, args: str = "", disk_dir=None, max_steps=15_000_000, ram256: bool = False) -> PMD85Simulator:
     with open(GBASIC_COM, "rb") as f:
         com = f.read()
-    sim = PMD85Simulator(disk_dir=disk_dir or ".", stdin_text=stdin_text, rom_enabled_on_boot=True)
+    sim = PMD85Simulator(
+        disk_dir=disk_dir or (os.path.join(ROOT, "build") if ram256 else "."),
+        stdin_text=stdin_text,
+        rom_enabled_on_boot=True,
+        ram256=ram256,
+    )
     sim.load_com(com, args=args)
     sim.run(max_steps=max_steps)
     return sim
@@ -36,7 +43,7 @@ class TestGBasicInterpreter(unittest.TestCase):
             'SYSTEM\n'
         )
         out = sim.get_stdout()
-        self.assertIn("GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)", out)
+        self.assertIn("GRAFBAS 1.1 (PMD 85-3 / MIKROS 2.2)", out)
         self.assertIn("14", out)
         self.assertIn("2.5", out)
         self.assertIn("21", out)
@@ -692,6 +699,161 @@ SYSTEM
         self.assertTrue(m3 and m0)
         self.assertEqual(m0[0] - m3[0], 528)
         self.assertIn("E= 52", sim0.get_stdout())
+
+
+class TestGBasic256KOverlay(unittest.TestCase):
+    def test_256k_autoload_reclaims_ram_large_array_and_vram_peek_poke(self):
+        # 64 kB vs 256 kB with GBASIC.OVL: should gain ~15.7 kB of free RAM,
+        # fit a 17 kB integer array, and safely PEEK/POKE VRAM C000H & E000H.
+        sim64 = run_gbasic("PRINT FRE(0)\nSYSTEM\n", ram256=False)
+        sim256 = run_gbasic(
+            "PRINT FRE(0)\n"
+            "10 DIM A%(8500)\n"
+            "20 A%(0)=123 : A%(4250)=456 : A%(8500)=789\n"
+            "30 PRINT \"ARR=\";A%(0);A%(4250);A%(8500)\n"
+            "40 POKE &HC000, &H55 : POKE &HE000, &H2A\n"
+            "50 PRINT \"PK=\";PEEK(&HC000);PEEK(&HE000)\n"
+            "60 NEW\n"
+            "RUN\n"
+            "PRINT \"AFTER_NEW=\";FRE(0)\n"
+            "SYSTEM\n",
+            ram256=True,
+        )
+        out64 = sim64.get_stdout()
+        out256 = sim256.get_stdout()
+        self.assertNotIn("[256kB]", out64)
+        self.assertIn("[256kB]", out256)
+        self.assertNotIn("Error", out256)
+        f64 = [int(l.strip()) for l in out64.splitlines() if l.strip().isdigit()][0]
+        f256 = [int(l.strip()) for l in out256.splitlines() if l.strip().isdigit()][0]
+        self.assertGreater(f256 - f64, 15000)
+        self.assertIn("ARR= 123  456  789", out256)
+        self.assertIn("PK= 85  42", out256)
+        self.assertIn(f"AFTER_NEW= {f256}", out256)
+        # Verify POKE wrote physical PG03 VRAM (not PG04 overlay!)
+        self.assertEqual(sim256.ram[0xC000], 0x55)
+        self.assertEqual(sim256.ram[0xE000], 0x2A)
+
+    def test_256k_missing_and_corrupt_ovl_fallback_to_64k(self):
+        # 1) Missing GBASIC.OVL -> clean fallback to 64 kB mode
+        with tempfile.TemporaryDirectory() as td:
+            sim_miss = run_gbasic("PRINT 6*7\nSYSTEM\n", disk_dir=td, ram256=True)
+            out_miss = sim_miss.get_stdout()
+            self.assertNotIn("[256kB]", out_miss)
+            self.assertIn("42", out_miss)
+            self.assertNotIn("Error", out_miss)
+
+            # 2) Corrupted/mismatched signature GBASIC.OVL -> clean fallback to 64 kB
+            with open(GBASIC_OVL, "rb") as f:
+                bad = bytearray(f.read())
+            bad[0x12] ^= 0xFF  # Corrupt "GB25" magic
+            with open(os.path.join(td, "GBASIC.OVL"), "wb") as f:
+                f.write(bad)
+            sim_bad = run_gbasic("PRINT 7*8\nSYSTEM\n", disk_dir=td, ram256=True)
+            out_bad = sim_bad.get_stdout()
+            self.assertNotIn("[256kB]", out_bad)
+            self.assertIn("56", out_bad)
+            self.assertNotIn("Error", out_bad)
+
+    def test_256k_autorun_with_f0_fileio_gfx_error_and_call(self):
+        # Comprehensive 256 kB stress test: /F:1 + startup .BAS autoload +
+        # PRINT USING + ON ERROR GOTO + OPEN/PRINT#/INPUT# + GFX + CALL/USR!
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copy(GBASIC_OVL, os.path.join(td, "GBASIC.OVL"))
+            with open(os.path.join(td, "PROG.BAS"), "w", encoding="ascii") as f:
+                f.write(
+                    '10 PRINT "F=";FRE(0)\n'
+                    '20 OPEN "O", #1, "T256.DAT"\n'
+                    '30 PRINT #1, "HELLO256"\n'
+                    '40 CLOSE #1\n'
+                    '50 OPEN "I", #1, "T256.DAT"\n'
+                    '60 INPUT #1, S$\n'
+                    '70 CLOSE #1\n'
+                    '80 PRINT "IO=";S$\n'
+                    '90 PRINT USING "U=###.##"; 12.345\n'
+                    '100 ON ERROR GOTO 130\n'
+                    '110 X = 1 / 0\n'
+                    '120 GOTO 140\n'
+                    '130 PRINT "E=";ERR : RESUME NEXT\n'
+                    '140 CLS : COLOR 2 : LINE (0,0)-(50,200) : GPRINT 2, 140, "OK"\n'
+                    '145 CIRCLE (120,160), 12 : PAINT (120,160), 1, 2\n'
+                    '150 PRINT "PX=";POINT(25,100);POINT(120,160)\n'
+                    '160 POKE &H9000, &H3E : POKE &H9001, &H2A : POKE &H9002, &H77 : POKE &H9003, &HC9\n'
+                    '170 DEF USR1 = &H9000 : PRINT "USR=";USR1(0)\n'
+                    '180 DIM S%(20) : GET (115,155)-(125,165), S% : PUT (200,155), S%, PSET\n'
+                    '190 PRINT "BLIT=";POINT(205,160)\n'
+                    '200 SYSTEM\n'
+                )
+            sim = run_gbasic("", args="/F:1 PROG.BAS", disk_dir=td, ram256=True)
+            out = sim.get_stdout()
+            self.assertNotIn("Error", out)
+            self.assertIn("IO=HELLO256", out)
+            self.assertIn("U= 12.35", out)
+            self.assertIn("E= 11", out)
+            self.assertIn("PX= 1  1", out)
+            self.assertIn("USR= 42", out)
+            self.assertIn("BLIT= 1", out)
+            self.assertEqual(sim.get_pixel(25, 100), (True, 2))
+            self.assertEqual(sim.get_pixel(120, 160), (True, 1))
+            self.assertEqual(sim.get_pixel(205, 160), (True, 1))
+
+    def test_256k_editor_renum_and_screen1(self):
+        # Exercise editor.asm (RENUM, EDIT) and SCREEN 1 VRAM console in 256 kB mode
+        sim = run_gbasic(
+            '5 PRINT "A"\n'
+            '7 GOTO 5\n'
+            'RENUM 100, 5, 10\n'
+            'LIST\n'
+            'SCREEN 1 : PRINT "VRAM256" : SCREEN 0\n'
+            'SYSTEM\n',
+            ram256=True,
+        )
+        out = sim.get_stdout()
+        self.assertIn("[256kB]", out)
+        self.assertNotIn("Error", out)
+        self.assertIn('100 PRINT "A"', out)
+        self.assertIn("110 GOTO 100", out)
+
+    def test_multisector_load_save_roundtrip_64k_and_256k(self):
+        # Regression test: loading multi-sector (>128 B) .BAS files like MANDEL.BAS
+        # must NOT corrupt FILE_FCB when lines are read into INPUT_LINE_BUF!
+        mandel_src = os.path.join(ROOT, "examples", "mandel.bas")
+        for ram256 in (False, True):
+            with tempfile.TemporaryDirectory() as td:
+                if ram256:
+                    shutil.copy(GBASIC_OVL, os.path.join(td, "GBASIC.OVL"))
+                shutil.copy(mandel_src, os.path.join(td, "MANDEL.BAS"))
+                sim = run_gbasic(
+                    'LOAD "MANDEL"\n'
+                    'LIST\n'
+                    'SAVE "MANDEL2"\n'
+                    'NEW\n'
+                    'LOAD "MANDEL2"\n'
+                    'LIST 10-30\n'
+                    'LIST 260-300\n'
+                    'SYSTEM\n',
+                    disk_dir=td,
+                    ram256=ram256,
+                )
+                out = sim.get_stdout()
+                self.assertNotIn("Error", out)
+                self.assertIn("20 REM  GRAFBAS - Fast Integer Fixed-Point", out)
+                self.assertIn('260 PRINT "MANDELBROT DONE"', out)
+                self.assertIn("270 END", out)
+                self.assertTrue(os.path.exists(os.path.join(td, "MANDEL2.BAS")))
+                with open(os.path.join(td, "MANDEL2.BAS"), "r", encoding="ascii") as sf:
+                    saved = sf.read()
+                self.assertIn("20 REM  GRAFBAS - Fast Integer Fixed-Point Mandelbrot (PMD 85-3)", saved)
+                self.assertIn("270 END", saved)
+
+    def test_boing256_demo_64k_guard(self):
+        # BOING256.BAS must cleanly detect insufficient RAM on 64 kB PMD 85-3
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copy(os.path.join(ROOT, "examples", "boing256.bas"), os.path.join(td, "BOING256.BAS"))
+            sim = run_gbasic("", args="BOING256.BAS", disk_dir=td, ram256=False, max_steps=5_000_000)
+            out = sim.get_stdout()
+            self.assertNotIn("Error", out)
+            self.assertIn("BOING256 requires PMD 85-3 256 kB RAM", out)
 
 
 if __name__ == "__main__":

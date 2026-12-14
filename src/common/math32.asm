@@ -60,7 +60,7 @@ M_Y:            DS 4
 M_Z:            DS 4
 M_CNT:          DS 1
 M_SIGN:         DS 1
-RND_SEED:       DW 1234H        ; 16-bit PRNG state
+; (RND_SEED lives in float32_regs.asm)
 RND_LAST:       DB 00H, 00H, 00H, 00H
 
 ; ----------------------------------------------------------------------------

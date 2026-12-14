@@ -54,19 +54,35 @@ PAINT_SP:       DW 0
 ; Preserves BC, DE, HL.
 ; ----------------------------------------------------------------------------
 GFX_ENTER_VRAM:
+    LDA RT_BANK_CUR
+    ORA A
+    JNZ .ENT_256
     IN PPI_PC
     ANI 10H                     ; Bit 4 = PC4
     STA GFX_SAVED_PC4
     MVI A, BSR_ALLRAM_ON
     OUT PPI_CTRL
     RET
+.ENT_256:
+    ; AllRAM (PC4=0) is already active while RT_BANK_CUR != 0; switch REG3 -> PG03
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    RET
 
 GFX_LEAVE_VRAM:
+    LDA RT_BANK_CUR
+    ORA A
+    JNZ .LV_256
     LDA GFX_SAVED_PC4
     ORA A
     RZ
     MVI A, BSR_ROM_ON
     OUT PPI_CTRL
+    RET
+.LV_256:
+    ; Remap PG04 into REG3 (AllRAM PC4=0 stays ON)
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
     RET
 
 ; ----------------------------------------------------------------------------
@@ -81,10 +97,11 @@ RT_GCLS:
     STA RT_CUR_VAL              ; Discard any prior hidden cursor (1FH wipes all)
     MVI C, BDOS_PRTSTR
     LXI D, .CLS_STR
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ; Hide MIKROS's freshly drawn underline cursor in col 0 (scanlines 0..15)
     ; and remember its VRAM address/mask so RT_RESTORE_CUR can XOR it back
     ; right before the next BDOS CONOUT (zero stray cursor, zero ghost artifact).
+    CALL GFX_ENTER_VRAM
     LXI H, VRAM_BASE
     LXI D, VRAM_STRIDE
     MVI B, 16
@@ -101,6 +118,7 @@ RT_GCLS:
     SHLD RT_CUR_ADDR
     MVI M, 0
 .RESET_CUR:
+    CALL GFX_LEAVE_VRAM
     ; Reset text & graphics cursors
     XRA A
     STA RT_CON_COL
@@ -1591,6 +1609,7 @@ RT_GBPLOT:
     MOV D, M                    ; DE = string data ptr
     XRA A
     STA .ROW_CNT
+    CALL GFX_ENTER_VRAM
 .LOOP:
     ; Compute VRAM addr for (.CUR_COL, .CUR_Y)
     LDA .CUR_Y
@@ -1607,10 +1626,10 @@ RT_GBPLOT:
     ORI 0C0H
     MOV H, A                    ; HL = VRAM byte addr
     LDAX D
-    MOV M, A                    ; Direct write (no AllRAM read needed!)
+    MOV M, A                    ; Direct write (VRAM PG03 mapped via GFX_ENTER_VRAM)
     INX D
     DCR C
-    RZ
+    JZ .BP_DONE
     ; Advance column / wrap to next scanline if width reached
     LDA .WIDTH
     ORA A
@@ -1627,7 +1646,7 @@ RT_GBPLOT:
     STA .CUR_COL
     LDA .CUR_Y
     INR A
-    RZ                          ; Wrapped past line 255
+    JZ .BP_DONE                 ; Wrapped past line 255
     STA .CUR_Y
     JMP .LOOP
 .STAY_ROW:
@@ -1636,9 +1655,11 @@ RT_GBPLOT:
     LDA .CUR_COL
     INR A
     CPI 48
-    RNC
+    JNC .BP_DONE
     STA .CUR_COL
     JMP .LOOP
+.BP_DONE:
+    JMP GFX_LEAVE_VRAM
 
 .WIDTH:     DB 0
 .START_COL: DB 0
@@ -1745,8 +1766,10 @@ RT_VRAM_PUTCH:
     ADD A
     ADD A                       ; row * 8
     MOV C, A                    ; C = top scanline (0..248)
+    CALL GFX_ENTER_VRAM
     MOV A, E
-    JMP RT_VRAM_DRAW_CH
+    CALL RT_VRAM_DRAW_CH
+    JMP GFX_LEAVE_VRAM
 
 ; ----------------------------------------------------------------------------
 ; RT_GPRINT: Render string descriptor HL at byte column B (0..47), scanline C (0..248)
@@ -1761,10 +1784,11 @@ RT_GPRINT:
     MOV E, M
     INX H
     MOV D, M                    ; DE = text ptr
+    CALL GFX_ENTER_VRAM
 .PLOOP:
     MOV A, B
     CPI 48
-    RNC
+    JNC .GP_DONE
     LDAX D
     CALL RT_VRAM_DRAW_CH
     INX D
@@ -1773,7 +1797,8 @@ RT_GPRINT:
     DCR A
     STA .LEN
     JNZ .PLOOP
-    RET
+.GP_DONE:
+    JMP GFX_LEAVE_VRAM
 .LEN: DB 0
 
 ; ----------------------------------------------------------------------------

@@ -450,6 +450,111 @@ class TestNativeCompiler(unittest.TestCase):
         for exp in ["I= 0", "O= 4", "S= 4", "T1= 0", "T2= 4", "N= 0", "E0= 4", "E1= 0", "R= 16"]:
             self.assertIn(exp, out)
 
+    def test_gbasc_256k_expanded_tables(self):
+        # 304-line, 150-variable program exceeds 64 kB GBASC limits (128 syms / 256 lines)
+        # but compiles cleanly in 256 kB mode (PG04 tables) and runs on stock 64 kB!
+        lines = ["10 DEFINT A-Z"]
+        ln = 20
+        for i in range(150):
+            lines.append(f"{ln} V{i} = {i}")
+            ln += 10
+        lines.append(f"{ln} GOTO {ln + 1500}")
+        ln += 10
+        for i in range(150):
+            lines.append(f"{ln} S = S + V{i}")
+            ln += 10
+        lines.append(f'{ln} READ A, B : PRINT "SUM="; V149; "D="; A+B : END')
+        ln += 10
+        lines.append(f"{ln} DATA 100, 234")
+        src = "\n".join(lines) + "\n"
+
+        with tempfile.TemporaryDirectory() as td:
+            with open(GRT_BIN, "rb") as sf, open(os.path.join(td, "GRT.BIN"), "wb") as df:
+                df.write(sf.read())
+            with open(os.path.join(td, "BIG.BAS"), "w", encoding="ascii") as f:
+                f.write(src)
+            with open(GBASC_COM, "rb") as f:
+                gbasc_bytes = f.read()
+
+            # 64 kB GBASC hits symbol table limit cleanly
+            sim64 = PMD85Simulator(disk_dir=td, rom_enabled_on_boot=True, ram256=False)
+            sim64.load_com(gbasc_bytes, args="BIG.BAS")
+            sim64.run(max_steps=15_000_000)
+            self.assertIn("Out of compiler memory", sim64.get_stdout())
+
+            # 256 kB GBASC moves tables to PG04 and compiles cleanly!
+            sim256 = PMD85Simulator(disk_dir=td, rom_enabled_on_boot=True, ram256=True)
+            sim256.load_com(gbasc_bytes, args="BIG.BAS")
+            sim256.run(max_steps=25_000_000)
+            out256 = sim256.get_stdout()
+            self.assertIn("[256kB]", out256)
+            self.assertIn("Compiled 304 lines", out256)
+
+            # Produced BIG.COM runs on stock 64 kB PMD 85-3!
+            with open(os.path.join(td, "BIG.COM"), "rb") as f:
+                big_bytes = f.read()
+            sim_run = PMD85Simulator(disk_dir=td, rom_enabled_on_boot=True, ram256=False)
+            sim_run.load_com(big_bytes)
+            sim_run.run(max_steps=5_000_000)
+            self.assertIn("SUM= 149 D= 334", sim_run.get_stdout())
+
+    def test_compiled_com_256k_self_relocator_and_backwards_compat(self):
+        # Single compiled .COM must work identically on BOTH 64 kB and 256 kB,
+        # exercising float32, math32, PRINT USING, file I/O, ON ERROR, string GC,
+        # and reclaiming ~8.5 kB into RT_LO_HEAP on 256 kB!
+        src = (
+            '10 PRINT "F0="; FRE(0)\n'
+            '20 DIM A%(1000), B%(10), S$(20)\n'
+            '30 A%(0)=11 : A%(1000)=99 : B%(0)=777\n'
+            '40 FOR I%=1 TO 20 : S$(I%) = "ITEM" + STR$(I%) : NEXT I%\n'
+            '50 PRINT "ARR="; A%(0); A%(1000); B%(0); VARPTR(A%(1))-VARPTR(A%(0)); S$(20)\n'
+            '60 PRINT USING "U=##.###"; SIN(1!) + SQR(4!)\n'
+            '70 OPEN "O", #1, "C256.DAT"\n'
+            '80 PRINT #1, "FILEOK"\n'
+            '90 CLOSE #1\n'
+            '100 OPEN "I", #1, "C256.DAT"\n'
+            '110 INPUT #1, R$ : CLOSE #1\n'
+            '120 PRINT "IO="; R$\n'
+            '130 ON ERROR GOTO 160\n'
+            '140 OPEN "I", #1, "NOFILE.XYZ"\n'
+            '150 GOTO 170\n'
+            '160 PRINT "E="; ERR : RESUME NEXT\n'
+            '170 PRINT "GC="; FRE("") > 0\n'
+            '180 END\n'
+        )
+        with tempfile.TemporaryDirectory() as td:
+            with open(GRT_BIN, "rb") as sf, open(os.path.join(td, "GRT.BIN"), "wb") as df:
+                df.write(sf.read())
+            with open(os.path.join(td, "TEST.BAS"), "w", encoding="ascii") as f:
+                f.write(src)
+            with open(GBASC_COM, "rb") as f:
+                gbasc_bytes = f.read()
+            sim_c = PMD85Simulator(disk_dir=td, rom_enabled_on_boot=True, ram256=False)
+            sim_c.load_com(gbasc_bytes, args="TEST.BAS")
+            sim_c.run(max_steps=15_000_000)
+            self.assertIn("Compiled", sim_c.get_stdout())
+            with open(os.path.join(td, "TEST.COM"), "rb") as f:
+                com_bytes = f.read()
+
+            # Run exact same .COM on 64 kB and 256 kB!
+            f0s = {}
+            for ram256 in (False, True):
+                sim = PMD85Simulator(disk_dir=td, rom_enabled_on_boot=True, ram256=ram256)
+                sim.load_com(com_bytes)
+                sim.run(max_steps=15_000_000)
+                out = sim.get_stdout()
+                self.assertNotIn("?RT Error", out)
+                self.assertIn("ARR= 11  99  777  2 ITEM 20", out)
+                self.assertIn("U= 2.841", out)
+                self.assertIn("IO=FILEOK", out)
+                self.assertIn("E= 53", out)
+                self.assertIn("GC=-1", out)
+                for line in out.splitlines():
+                    if line.startswith("F0="):
+                        f0s[ram256] = int(line.split("=")[1].strip())
+            # 256 kB mode must reclaim > 8,000 bytes into RT_LO_HEAP!
+            self.assertGreater(f0s[True] - f0s[False], 8000)
+
 
 if __name__ == "__main__":
     unittest.main()

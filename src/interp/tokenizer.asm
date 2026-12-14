@@ -298,62 +298,7 @@ XKW_TABLE:
 
     DB 0
 
-; ----------------------------------------------------------------------------
-; IS_IDENT_CHAR: Sets CY=1 if A is A-Z, a-z, 0-9, or '_'; else CY=0.
-; Preserves A, BC, DE, HL.
-; ----------------------------------------------------------------------------
-IS_IDENT_CHAR:
-    PUSH PSW
-    CALL RT_TOUPPER
-    CPI '0'
-    JC .NO
-    CPI '9' + 1
-    JC .YES
-    CPI 'A'
-    JC .NO
-    CPI 'Z' + 1
-    JC .YES
-    CPI '_'
-    JZ .YES
-.NO:
-    POP PSW
-    ORA A                       ; CY = 0
-    RET
-.YES:
-    POP PSW
-    STC                         ; CY = 1
-    RET
-
-; ----------------------------------------------------------------------------
-; IS_ALPHA: Sets CY=1 if A is A-Z or a-z. Preserves A, BC, DE, HL.
-; ----------------------------------------------------------------------------
-IS_ALPHA:
-    PUSH PSW
-    CALL RT_TOUPPER
-    CPI 'A'
-    JC .NO
-    CPI 'Z' + 1
-    JC .YES
-.NO:
-    POP PSW
-    ORA A
-    RET
-.YES:
-    POP PSW
-    STC
-    RET
-
-; ----------------------------------------------------------------------------
-; IS_DIGIT: Sets CY=1 if A is '0'..'9'. Preserves A, BC, DE, HL.
-; ----------------------------------------------------------------------------
-IS_DIGIT:
-    CPI '0'
-    JC .NO
-    CPI '9' + 1
-    RC
-.NO:
-    ORA A
-    RET
+; (IS_IDENT_CHAR, IS_ALPHA, IS_DIGIT live in common/cpm_io.asm in REG0.)
 
 ; ----------------------------------------------------------------------------
 ; TOKENIZE_LINE: Tokenize NUL-terminated ASCII text at (HL) into buffer at (DE).

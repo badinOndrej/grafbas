@@ -34,8 +34,11 @@ PMD_PALETTE = {
 
 
 class PMD85Simulator:
-    def __init__(self, disk_dir=".", tpa_top=0xA000, stdin_text="", rom_enabled_on_boot=True):
-        self.ram = bytearray(65536)
+    def __init__(self, disk_dir=".", tpa_top=0xA000, stdin_text="", rom_enabled_on_boot=True, ram256=False):
+        self.ram256 = ram256
+        self.ram = bytearray(262144 if ram256 else 65536)
+        self.ram256_port = 0x00
+        self.page_map = [0, 1, 2, 3]  # Active 16 kB physical page in REG0..REG3
         # Fill Monitor ROM sentinel at E000H..FFFFH (2KB*4 = 8KB) with 0xAA
         # so any accidental VRAM read at y>=128 without AllRAM (PC4=0) is caught!
         self.rom = bytearray([0xAA] * 0x2000)
@@ -157,11 +160,19 @@ class PMD85Simulator:
         addr &= 0xFFFF
         if addr >= 0xE000 and (self.ppi_c & 0x10):
             return self.rom[addr - 0xE000]
+        if self.ram256:
+            phys = (self.page_map[addr >> 14] << 14) | (addr & 0x3FFF)
+            return self.ram[phys]
         return self.ram[addr]
 
     def w8(self, addr: int, val: int):
         # On PMD-85-3, writes ALWAYS go to underlying RAM/VRAM even when ROM is mapped!
-        self.ram[addr & 0xFFFF] = val & 0xFF
+        addr &= 0xFFFF
+        if self.ram256:
+            phys = (self.page_map[addr >> 14] << 14) | (addr & 0x3FFF)
+            self.ram[phys] = val & 0xFF
+            return
+        self.ram[addr] = val & 0xFF
 
     def r16(self, addr: int) -> int:
         return self.r8(addr) | (self.r8(addr + 1) << 8)
@@ -250,11 +261,19 @@ class PMD85Simulator:
             return self.ppi_c
         if port == 0xF7:
             return self.ppi_ctrl
+        if port == 0x6D:
+            return self.ram256_port if self.ram256 else 0xFF
         return self.ports[port]
 
     def _out_port(self, port: int, val: int):
         port &= 0xFF
         val &= 0xFF
+        if port == 0x6D:
+            if self.ram256:
+                self.ram256_port = val & 0x7F
+                self.page_map = [0, 1, 2, 3]
+                self.page_map[(val >> 4) & 3] = val & 0x0F
+            return
         if port == 0xF4:
             self.ppi_a = val
         elif port == 0xF5:
@@ -331,6 +350,11 @@ class PMD85Simulator:
         self.stdout_buf.append(ch)
 
     def _bdos_call(self):
+        if self.ram256:
+            if self.page_map != [0, 1, 2, 3]:
+                raise RuntimeError(f"BDOS {self.c} called with banked memory active: page_map={self.page_map}")
+            if not (self.ppi_c & 0x10):
+                raise RuntimeError(f"BDOS {self.c} called with Monitor ROM disconnected (PC4=0)")
         fn = self.c
         de = (self.d << 8) | self.e
 
@@ -875,6 +899,12 @@ class PMD85Simulator:
     def get_lpt(self) -> str:
         return self.lpt_buf.decode("latin1")
 
+    def _vram_base(self) -> int:
+        """Physical byte offset of active Video-CPU page (PG03=0xC000 or PG07=0x1C000)."""
+        if self.ram256 and (self.ram256_port & 0x40):
+            return 0x1C000
+        return 0xC000
+
     # --- PMD-85-3 Video RAM (288x256) Inspection & Rendering ---
     def get_pixel(self, x: int, y: int):
         """Return (lit: bool, color: int 0..3) directly from physical VRAM."""
@@ -882,7 +912,7 @@ class PMD85Simulator:
             return False, 0
         col = x // 6
         bit = x % 6
-        b = self.ram[0xC000 + (y << 6) + col]
+        b = self.ram[self._vram_base() + (y << 6) + col]
         lit = bool(b & (1 << bit))
         color = (b >> 6) & 3
         return lit, color
@@ -890,10 +920,11 @@ class PMD85Simulator:
     def save_vram_png(self, path: str, scale: int = 2):
         """Render 288x256 PMD-85-3 VRAM to a PNG file using stdlib zlib."""
         w, h = 288 * scale, 256 * scale
+        vbase = self._vram_base()
         raw = bytearray()
         for y in range(256):
             row_bytes = bytearray()
-            base = 0xC000 + (y << 6)
+            base = vbase + (y << 6)
             for col in range(48):
                 b = self.ram[base + col]
                 rgb = PMD_PALETTE[(b >> 6) & 3]
@@ -935,6 +966,7 @@ def main():
     ap.add_argument("--max-steps", type=int, default=20_000_000, help="Max CPU instructions")
     ap.add_argument("--vram-png", help="Save PMD-85-3 288x256 VRAM screenshot as PNG")
     ap.add_argument("--stats", action="store_true", help="Print instruction count and stats to stderr")
+    ap.add_argument("--ram256", action="store_true", help="Enable PMD 85-3 256 kB RAM expansion (port 6DH)")
     args = ap.parse_args()
 
     stdin_text = args.stdin.encode("utf-8").decode("unicode_escape")
@@ -942,7 +974,7 @@ def main():
         with open(args.stdin_file, "r", encoding="latin1") as f:
             stdin_text = f.read()
 
-    sim = PMD85Simulator(disk_dir=args.disk, stdin_text=stdin_text)
+    sim = PMD85Simulator(disk_dir=args.disk, stdin_text=stdin_text, ram256=args.ram256)
     with open(args.com, "rb") as f:
         sim.load_com(f.read(), " ".join(args.args))
 

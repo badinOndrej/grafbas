@@ -14,6 +14,7 @@ RT_LPT_WIDTH:   DB 132          ; Printer line width (15..255; default 132; 255=
 RT_NULL_CNT:    DB 0            ; NULL padding count after CRLF (MBASIC NULL n)
 RT_CUR_ADDR:    DW 0            ; Hidden MIKROS underline cursor VRAM address
 RT_CUR_VAL:     DB 0            ; Hidden MIKROS cursor byte (0 = not hidden)
+RT_BANK_CUR:    DB 0            ; 0 = base PG03+ROM, 1 = 256 kB overlay PG04+AllRAM in REG3
 
 ; Shared MBASIC-80 runtime flags & vectors
 RT_OPT_BASE:    DB 0            ; OPTION BASE 0 or 1
@@ -32,11 +33,24 @@ RT_RESTORE_CUR:
     ORA A
     JZ .RC_DONE
     PUSH H
+    LDA RT_BANK_CUR
+    ORA A
+    JZ .RC_GO
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+.RC_GO:
+    LDA RT_CUR_VAL
     LHLD RT_CUR_ADDR
     XRA M
     MOV M, A
     XRA A
     STA RT_CUR_VAL
+    LDA RT_BANK_CUR
+    ORA A
+    JZ .RC_POP
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
+.RC_POP:
     POP H
 .RC_DONE:
     POP PSW
@@ -117,7 +131,7 @@ RT_PUTCH:
     JNZ .CON_VRAM
     CALL RT_RESTORE_CUR
     MVI C, BDOS_CONOUT
-    JMP CPM_BDOS
+    JMP RT_BDOS
 .CON_VRAM:
     MOV A, E
     JMP RT_VRAM_PUTCH
@@ -143,10 +157,10 @@ RT_PUTCH:
     JC .LPT_INC
     MVI E, CH_CR
     MVI C, BDOS_LISTOUT
-    CALL CPM_BDOS
+    CALL RT_BDOS
     MVI E, CH_LF
     MVI C, BDOS_LISTOUT
-    CALL CPM_BDOS
+    CALL RT_BDOS
     XRA A
     STA RT_LPT_COL
 .LPT_INC:
@@ -158,7 +172,7 @@ RT_PUTCH:
     PUSH PSW
     MOV E, A
     MVI C, BDOS_LISTOUT
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP PSW
     POP B
     POP D
@@ -374,7 +388,7 @@ RT_READLINE:
     STA RT_INBUF
     LXI D, RT_INBUF
     MVI C, BDOS_READBUF
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CALL RT_CRLF
     POP D                       ; DE = caller dest buffer
     LDA RT_INBUF+1              ; A = length read
@@ -406,7 +420,7 @@ RT_INKEY:
     PUSH H
     MVI E, 0FFH
     MVI C, BDOS_DIRIO
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     POP D
     POP B
@@ -420,7 +434,7 @@ RT_CONSTAT:
     PUSH D
     PUSH H
     MVI C, BDOS_CONSTAT
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     POP D
     POP B
@@ -586,13 +600,108 @@ RT_TOUPPER:
     RET
 
 ; ----------------------------------------------------------------------------
-; RT_BDOS_WRAP: Call BDOS (C=func, DE=param) saving/restoring ROM state safely
+; IS_IDENT_CHAR: Sets CY=1 if A is A-Z, a-z, 0-9, or '_'; else CY=0.
+; Preserves A, BC, DE, HL.
+; ----------------------------------------------------------------------------
+IS_IDENT_CHAR:
+    PUSH PSW
+    CALL RT_TOUPPER
+    CPI '0'
+    JC .NO
+    CPI '9' + 1
+    JC .YES
+    CPI 'A'
+    JC .NO
+    CPI 'Z' + 1
+    JC .YES
+    CPI '_'
+    JZ .YES
+.NO:
+    POP PSW
+    ORA A                       ; CY = 0
+    RET
+.YES:
+    POP PSW
+    STC                         ; CY = 1
+    RET
+
+; ----------------------------------------------------------------------------
+; IS_ALPHA: Sets CY=1 if A is A-Z or a-z. Preserves A, BC, DE, HL.
+; ----------------------------------------------------------------------------
+IS_ALPHA:
+    PUSH PSW
+    CALL RT_TOUPPER
+    CPI 'A'
+    JC .NO
+    CPI 'Z' + 1
+    JC .YES
+.NO:
+    POP PSW
+    ORA A
+    RET
+.YES:
+    POP PSW
+    STC
+    RET
+
+; ----------------------------------------------------------------------------
+; IS_DIGIT: Sets CY=1 if A is '0'..'9'. Preserves A, BC, DE, HL.
+; ----------------------------------------------------------------------------
+IS_DIGIT:
+    CPI '0'
+    JC .NO
+    CPI '9' + 1
+    RC
+.NO:
+    ORA A
+    RET
+
+; ----------------------------------------------------------------------------
+; RT_BDOS: Bank-safe CP/M 2.2 BDOS call (C=func, DE=param -> A/HL).
+; When RT_BANK_CUR == 0 (64 kB / GRT / GBASC): zero-overhead JMP CPM_BDOS.
+; When RT_BANK_CUR != 0 (256 kB PG04 overlay active): restores PG03 + Monitor
+; ROM around CPM_BDOS so MIKROS 2.2 runs in its native 64 kB memory map.
+; ----------------------------------------------------------------------------
+RT_BDOS:
+    LDA RT_BANK_CUR
+    ORA A
+    JZ CPM_BDOS
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+    CALL CPM_BDOS
+    PUSH PSW
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H
+    OUT PMD_RAM256_PORT
+    POP PSW
+    RET
+
+; ----------------------------------------------------------------------------
+; RT_WBOOT: Restore base 64 kB memory map + Monitor ROM and warm-boot MIKROS.
+; ----------------------------------------------------------------------------
+RT_WBOOT:
+    LDA RT_BANK_CUR
+    ORA A
+    JZ CPM_WBOOT
+    XRA A
+    STA RT_BANK_CUR
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    MVI A, BSR_ROM_ON
+    OUT PPI_CTRL
+    JMP CPM_WBOOT
+
+; ----------------------------------------------------------------------------
+; RT_BDOS_WRAP: Call BDOS (C=func, DE=param) saving/restoring BC, DE, HL
 ; ----------------------------------------------------------------------------
 RT_BDOS_CALL:
     PUSH B
     PUSH D
     PUSH H
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     POP D
     POP B
@@ -640,13 +749,13 @@ RT_CPM_RENAME:
     ; Check new file does not already exist (MBASIC p. 2-52)
     LXI D, RT_REN_FCB + 16
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JNZ .REN_FAIL
     ; Execute BDOS 23 (Rename)
     LXI D, RT_REN_FCB
     MVI C, BDOS_RENAME
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JZ .REN_FAIL
     ORA A                       ; CY=0

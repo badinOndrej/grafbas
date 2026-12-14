@@ -3,7 +3,7 @@
 ; Commands: NEW, RUN, LIST, DELETE, LOAD, SAVE, FILES, KILL, SYSTEM
 ; ============================================================================
 
-FILE_FCB        EQU RT_REN_FCB  ; Shares 52B FCB scratch (mutually exclusive with NAME/LOF!)
+FILE_FCB        EQU CPM_FCB1    ; CP/M Page Zero 005CH..007FH (36 B; disjoint from INPUT_LINE_BUF!)
 FILE_DMA        EQU REPL_LINE   ; 128-byte CP/M DMA (disjoint from TOK_BUF & INPUT_LINE_BUF!)
 FILE_POS:       DB 0            ; Current byte offset in FILE_DMA (0..128)
 FILE_EOF:       DB 0
@@ -345,7 +345,7 @@ LOAD_FROM_FCB:
 LOAD_FROM_FCB_MODE:
     LXI D, FILE_FCB
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JZ ERR_FN                   ; File not found
     LDA FILE_MERGE_MODE
@@ -398,7 +398,7 @@ LOAD_FROM_FCB_MODE:
 .CLOSE:
     LXI D, FILE_FCB
     MVI C, BDOS_CLOSE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     JMP VARS_CLEAR
 
 ; Read 1 byte from open FILE_FCB using FILE_DMA. Returns A = byte, CY=1 on EOF.
@@ -412,10 +412,10 @@ FILE_GETCH:
     ; Read next 128-byte CP/M sector
     LXI D, FILE_DMA
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, FILE_FCB
     MVI C, BDOS_READSEQ
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ORA A
     JNZ .EOF
     XRA A
@@ -462,10 +462,10 @@ CMD_SAVE:
     ; Delete existing file if any, then MAKE
     LXI D, FILE_FCB
     MVI C, BDOS_DELETE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, FILE_FCB
     MVI C, BDOS_MAKE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JZ ERR_DF                   ; Disk full / create failed
     XRA A
@@ -547,7 +547,7 @@ CMD_SAVE:
 .CLOSE:
     LXI D, FILE_FCB
     MVI C, BDOS_CLOSE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     RET
 
 FILE_PUTCH:
@@ -568,10 +568,10 @@ FILE_PUTCH:
     ; Flush 128-byte sector
     LXI D, FILE_DMA
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, FILE_FCB
     MVI C, BDOS_WRITESEQ
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ORA A
     JNZ ERR_DF
     XRA A
@@ -628,10 +628,10 @@ CMD_FILES:
 .DO_SEARCH:
     LXI D, FILE_DMA
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, FILE_FCB
     MVI C, BDOS_SFIRST
-    CALL CPM_BDOS
+    CALL RT_BDOS
 .LOOP:
     CPI 0FFH
     JZ .DONE
@@ -675,7 +675,7 @@ CMD_FILES:
 .NEXT:
     LXI D, FILE_FCB
     MVI C, BDOS_SNEXT
-    CALL CPM_BDOS
+    CALL RT_BDOS
     JMP .LOOP
 .DONE:
     LDA RT_CON_COL
@@ -691,7 +691,7 @@ CMD_KILL:
     CALL PARSE_BAS_FILENAME
     LXI D, FILE_FCB
     MVI C, BDOS_DELETE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JZ ERR_FN
     RET
@@ -702,4 +702,4 @@ CMD_KILL:
 CMD_SYSTEM:
     CALL RT_FIO_CLOSE_ALL
     CALL RT_RESTORE_CUR
-    JMP CPM_WBOOT
+    JMP RT_WBOOT

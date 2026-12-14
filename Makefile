@@ -9,28 +9,35 @@
 PYTHON   := python3
 ASM      := $(PYTHON) tools/asm8080.py
 BIN2INC  := $(PYTHON) tools/bin2inc.py
+GENOVL   := $(PYTHON) tools/gen_ovl_equ.py
 SIM      := $(PYTHON) tools/pmd_sim.py
 
 INC_COMMON := -I src/common
 INC_INTERP := $(INC_COMMON) -I src/interp
+INC_OVL    := $(INC_INTERP) -I build
 INC_COMP   := $(INC_COMMON) -I src/interp -I src/compiler -I build
 
 COMMON_DEPS := $(wildcard src/common/*.asm src/common/*.inc)
-INTERP_DEPS := $(wildcard src/interp/*.asm src/interp/*.inc)
+INTERP_DEPS := $(filter-out src/interp/gbasic_ovl.asm,$(wildcard src/interp/*.asm src/interp/*.inc))
 COMP_DEPS   := $(wildcard src/compiler/*.asm)
 
 .PHONY: all test demos manual clean
 
-all: build/GBASIC.COM build/GRT.BIN build/GBASC.COM
+all: build/GBASIC.COM build/GBASIC.OVL build/GRT.BIN build/GBASC.COM
 
-build/GRT.BIN build/grt_equ.inc: src/runtime/grt_main.asm $(COMMON_DEPS)
-	$(ASM) src/runtime/grt_main.asm $(INC_COMMON) -o build/GRT.BIN --sym build/GRT.sym
+build/GRT.BIN build/grt_equ.inc: src/runtime/grt_main.asm src/runtime/grt_bank1.asm tools/build_grt_b1.py $(COMMON_DEPS)
+	$(PYTHON) tools/build_grt_b1.py
 	$(BIN2INC) --bin build/GRT.BIN --sym build/GRT.sym \
 		--out-equ build/grt_equ.inc --out-blob build/grt_blob.inc \
 		--prefix "RT_,GFX_,FAC,FARG,RND_,FP_"
 
-build/GBASIC.COM: $(INTERP_DEPS) $(COMMON_DEPS)
+build/GBASIC.COM build/GBASIC.sym: $(INTERP_DEPS) $(COMMON_DEPS)
 	$(ASM) src/interp/gbasic.asm $(INC_INTERP) -o build/GBASIC.COM --sym build/GBASIC.sym
+
+build/GBASIC.OVL: src/interp/gbasic_ovl.asm build/GBASIC.sym $(INTERP_DEPS) $(COMMON_DEPS)
+	$(GENOVL) --sym build/GBASIC.sym --out build/gbasic_res.inc
+	$(ASM) src/interp/gbasic_ovl.asm $(INC_OVL) -o build/GBASIC.OVL --sym build/GBASIC_OVL.sym
+	$(PYTHON) -c 'import os; sz=os.path.getsize("build/GBASIC.OVL"); assert sz<=16384, f"GBASIC.OVL too large: {sz} > 16384"; print(f"GBASIC.OVL verified: {sz} / 16384 bytes ({16384-sz} B headroom)")'
 
 build/GBASC.COM: $(COMP_DEPS) $(COMMON_DEPS) src/interp/tokens.inc src/interp/tokenizer.asm build/grt_equ.inc
 	$(ASM) src/compiler/gbasc.asm $(INC_COMP) -o build/GBASC.COM --sym build/GBASC.sym

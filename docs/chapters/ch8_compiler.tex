@@ -8,15 +8,19 @@
 
 \begin{lstlisting}
 A>GBASC DEMOGFX.BAS               ' Compiles DEMOGFX.BAS -> DEMOGFX.COM
-GBASC 1.0 (PMD 85-3 / MIKROS 2.2 Compiler)
-Compiled 41 lines -> 18489 bytes (.COM), code=1457B vars=42B
+GBASC 1.1 (PMD 85-3 / MIKROS 2.2) [256kB]
+Compiled 41 lines -> 21024 bytes (.COM), code=1457B vars=42B
 
 A>GBASC C:DONKEY C:GAME           ' Explicit output filename -> C:GAME.COM
 A>DONKEY                          ' Execute standalone native 8080 binary!
 \end{lstlisting}
 
-\begin{notebox}[Streaming \code{GRT.BIN} from Disk]
-At link time, \code{GBASC.COM} streams the 17.5\,kB runtime library \code{GRT.BIN} from the current drive (automatically falling back to \code{A:GRT.BIN}) straight into the output \code{.COM} file. Because \code{GRT.BIN} is not embedded inside \code{GBASC.COM}, the compiler itself is only \code{16.4\,kB}, leaving \textbf{$\sim$17+\,kB} of free TPA RAM for generated machine code---enough for large multi-hundred-line programs like \code{DONKEY.BAS} (154 lines $\to$ 7,496\,B of native 8080 machine code).
+\begin{notebox}[Streaming \code{GRT.BIN} \& Automatic 256\,kB Expansion Support]
+At link time, \code{GBASC.COM} streams \code{GRT.BIN} (19.5\,kB) from the current drive (falling back to \code{A:GRT.BIN}) straight into the output \code{.COM}, keeping \code{GBASC.COM} at \code{16.6\,kB}. When the PMD 85-3 256\,kB RAM expansion (port \code{6DH}) is detected:
+\begin{itemize}
+  \item \textbf{Compile time (\code{GBASC.COM}):} Automatically moves expanded compiler tables into \code{PG04} (\code{C000H--FFFFH}: 256 symbols, 512 lines, 512 forward jumps, 2,048 variable references, 3.5\,kB \kw{DATA} pool, 512\,B string root table) and reclaims all \textbf{7.25\,kB} of TPA BSS into the emitted code buffer ($\sim$26.8\,kB code RAM on real MIKROS 2.2).
+  \item \textbf{Runtime (every compiled \code{.COM}):} \code{GRT.BIN} includes a compact PRL delta self-relocator. On stock 64\,kB machines the binary runs directly with zero overhead; on 256\,kB machines, \code{RT\_STARTUP} automatically relocates the 7.3\,kB \code{float32}/\code{math32}/\code{fileio}/\code{using} bank into \code{PG04} and reclaims \textbf{+8,548\,B} (\code{2BE1H..4D45H}) as a low \kw{DIM} array heap (\code{RT\_LO\_HEAP})---allowing compiled \code{BOING256.COM} to run at native 8080 speed while remaining 100\% backwards-compatible with 64\,kB hardware.
+\end{itemize}
 \end{notebox}
 
 % ----------------------------------------------------------------------------
@@ -25,7 +29,7 @@ At link time, \code{GBASC.COM} streams the 17.5\,kB runtime library \code{GRT.BI
 
 Every compiled \code{.COM} executable starts at \code{0100H} with a flat, zero-relocation linear layout:
 \begin{center}\small
-  \code{[0100H: GRT.BIN (17,463 B)]} $\to$ \code{[Native 8080 Code]} $\to$ \code{[Packed DATA]} \\[3pt]
+  \code{[0100H: GRT.BIN (19,525 B; -8.5 kB on 256 kB)]} $\to$ \code{[Native 8080 Code]} $\to$ \code{[Packed DATA]} \\[3pt]
   $\to$ \code{[GC String Root Table]} $\to$ \code{[Zeroed Static Vars]} $\to$ \code{[Dynamic Arrays $\uparrow$ \dots\ $\downarrow$ String Pool]}
 \end{center}
 

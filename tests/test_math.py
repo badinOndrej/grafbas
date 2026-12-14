@@ -28,6 +28,7 @@ def run_asm(body: str) -> PMD85Simulator:
         INCLUDE "cpm_io.asm"
 RT_INBUF EQU CPM_DMA
         INCLUDE "int16.asm"
+        INCLUDE "float32_regs.asm"
         INCLUDE "float32.asm"
         INCLUDE "float32_fmt.asm"
         INCLUDE "math32.asm"
@@ -270,6 +271,28 @@ class TestCoreRuntime(unittest.TestCase):
         lines = sim.get_stdout().splitlines()
         self.assertEqual(lines, ["HELLO PMD", "PMD", "7"])
         self.assertGreater(sim.speaker_toggles, 10)
+
+    def test_sound_frequency_independent_duration(self):
+        # SOUND 200, 2 and SOUND 1000, 2 must have matching wall-clock duration (~100 ms)
+        # while SOUND 1000, 2 produces ~5x as many speaker toggles as SOUND 200, 2!
+        sim_lo = run_asm("""
+            LXI D, 200
+            LXI H, 2
+            CALL RT_SOUND
+        """)
+        sim_hi = run_asm("""
+            LXI D, 1000
+            LXI H, 2
+            CALL RT_SOUND
+        """)
+        # Duration ratio should be within 10% of 1.0 (both ~100 ms @ 2.048 MHz)
+        ratio = sim_hi.cycles / sim_lo.cycles
+        self.assertGreater(ratio, 0.90)
+        self.assertLess(ratio, 1.12)
+        # Toggle ratio should be close to 1000/200 = 5.0
+        t_ratio = sim_hi.speaker_toggles / sim_lo.speaker_toggles
+        self.assertGreater(t_ratio, 4.5)
+        self.assertLess(t_ratio, 5.5)
 
 
 if __name__ == "__main__":

@@ -70,10 +70,10 @@ A stock TESLA PMD 85-3 contains \textbf{64\,kB of physical DRAM}: 48\,kB of main
   \node[box, fill=RuleGray!40, minimum height=0.9cm] (cpm) at (0,4.18) {\textbf{AC00H+ -- BFFFH}\\MIKROS 2.2 (CCP / BDOS / BIOS) \textemdash\ word at \code{0006H} = TPA Top};
   \node[box, fill=Teal!15, minimum height=0.88cm] (stk) at (0,3.26) {\textbf{TPA Top $-$ (256\,B + $n \times$ 176\,B)}\\CPU Stack (256\,B) + $n$ Dynamic CP/M File Slots (\code{/F:0..3}, default 3 = 528\,B)};
   \node[box, fill=white, minimum height=1.45cm] (free) at (0,2.06) {\textbf{Free BASIC / Compiled Program Heap}\\Program + Scalars + Arrays $\uparrow$ \qquad $\downarrow$ Dynamic String Pool (\code{RT\_STR\_GC})\\{\scriptsize (\kw{PAINT} dynamically borrows up to 384\,B from the free gap between vars and strings)}};
-  \node[box, fill=Navy!12, minimum height=1.25cm] (bin) at (0,0.68) {\textbf{0100H -- Resident End}\\{\scriptsize \code{GBASIC.COM}: 31.8\,kB (\code{7D27H}) \textbar\ \code{GRT.BIN}: 17.5\,kB (\code{4537H})}\\{\scriptsize \code{GBASC.COM}: 16.4\,kB (\code{40FEH}) + 7\,kB compiler tables $\to$ $\sim$17+\,kB code RAM}};
+  \node[box, fill=Navy!12, minimum height=1.25cm] (bin) at (0,0.68) {\textbf{0100H -- Resident End}\\{\scriptsize \code{GBASIC.COM}: 32.1\,kB (\code{7E7EH}) or 16.4\,kB (\code{4119H}) with 256\,kB \code{GBASIC.OVL} in \code{PG04}}\\ {\scriptsize \code{GRT.BIN}: 19.5\,kB (\code{4D45H}, $-8.5$\,kB on 256\,kB) \textbar\ \code{GBASC.COM}: 16.6\,kB (\code{41E9H})}};
   \node[box, fill=RuleGray!25, minimum height=0.6cm] (zp) at (0,-0.28) {\textbf{0000H -- 00FFH}: CP/M Page Zero (\code{0080H--00FFH} reused as line/DMA buffer!)};
 \end{tikzpicture}
-\caption{TESLA PMD 85-3 / MIKROS 2.2 memory map under GRAFBAS 1.0.}
+\caption{TESLA PMD 85-3 / MIKROS 2.2 memory map under GRAFBAS 1.1.}
 \end{figure}
 
 \begin{table}[H]
@@ -82,12 +82,13 @@ A stock TESLA PMD 85-3 contains \textbf{64\,kB of physical DRAM}: 48\,kB of main
 \toprule
 \textbf{Binary} & \textbf{Resident} & \textbf{End Addr} & \textbf{Available TPA Free RAM} \\
 \midrule
-\code{GBASIC.COM} & 31,783\,B & \code{7D27H} & $\sim$11.5--12.5\,kB on real MIKROS 2.2 (up to $+528$\,B with \code{/F:0}) \\
-\code{GRT.BIN}    & 17,463\,B & \code{4537H} & Linked into every compiled \code{.COM} ($\sim$24--26\,kB free for code+data) \\
-\code{GBASC.COM}  & 16,382\,B & \code{40FEH} & Streams \code{GRT.BIN} from disk $\to$ $\sim$17+\,kB free compiled code buffer \\
+\code{GBASIC.COM} (64\,kB)  & 32,126\,B & \code{7E7EH} & $\sim$11.5--12.3\,kB on real MIKROS 2.2 (up to $+528$\,B with \code{/F:0}) \\
+\code{GBASIC.COM} + \code{.OVL} & 16,409\,B & \code{4119H} & \textbf{$\sim$26.8--27.5\,kB} on 256\,kB PMD 85-3 (\code{GBASIC.OVL} 15.7\,kB in \code{PG04}) \\
+\code{GRT.BIN}    & 19,525\,B & \code{4D45H} & Linked into every \code{.COM} ($\sim$23--25\,kB free on 64\,kB; \textbf{+8.5\,kB} on 256\,kB via self-relocator!) \\
+\code{GBASC.COM}  & 16,617\,B & \code{41E9H} & Streams \code{GRT.BIN} from disk ($\sim$17+\,kB code RAM on 64\,kB; \textbf{+7.25\,kB} + 2$\times$ tables on 256\,kB!) \\
 \bottomrule
 \end{tabularx}
-\caption{GRAFBAS 1.0 binary footprints and TPA memory budgets.}
+\caption{GRAFBAS 1.1 binary footprints and TPA memory budgets.}
 \end{table}
 
 % ----------------------------------------------------------------------------
@@ -130,6 +131,7 @@ Programs can access TESLA PMD 85-3 hardware directly via \kw{INP(\argp{port})}, 
 \code{5EH} (94) & MHB8253 & \textbf{Timer 2 (Real-Time Clock): 1\,Hz (1\,s period) hardware countdown!} \\
 \code{5FH} (95) & MHB8253 & Timer Control Word register \\
 \code{1EH}--\code{1FH} (30--31) & MHB8251A & Serial USART data (\code{1EH}) and control/status (\code{1FH}) \\
+\code{6DH} (109) & CPLD (opt.) & 256\,kB RAM expansion paging register: \code{[-|VRAM|REG1|REG0|PAGE3..0]} \\
 \bottomrule
 \end{tabularx}
 \caption{TESLA PMD 85-3 hardware I/O ports accessible via \kw{INP}/\kw{OUT}.}

@@ -22,7 +22,7 @@
 \usepackage{fancyhdr}
 \usepackage{titlesec}
 \usepackage[hidelinks,bookmarks=true,bookmarksnumbered=true,plainpages=false,pdfpagelabels,
-  pdftitle={GRAFBAS 1.0 Reference Manual},
+  pdftitle={GRAFBAS 1.1 Reference Manual},
   pdfauthor={GRAFBAS Project},
   pdfsubject={Microsoft BASIC-80 Graphics Interpreter and Native 8080 Compiler for TESLA PMD 85-3 / MIKROS 2.2}]{hyperref}
 
@@ -60,7 +60,7 @@
 \pagestyle{fancy}
 \fancyhf{}
 \fancyhead[L]{\sffamily\footnotesize\color{Slate}\leftmark}
-\fancyhead[R]{\sffamily\footnotesize\color{Slate}GRAFBAS 1.0 Reference Manual}
+\fancyhead[R]{\sffamily\footnotesize\color{Slate}GRAFBAS 1.1 Reference Manual}
 \fancyfoot[L]{\sffamily\footnotesize\color{Slate}TESLA PMD 85-3 / MIKROS 2.2 (CP/M 2.2)}
 \fancyfoot[R]{\sffamily\small\bfseries\color{Navy}\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
@@ -146,14 +146,14 @@
   \fill[Teal] ([yshift=-26mm]current page.north west) rectangle ([yshift=-29mm]current page.north east);
   \fill[Navy] (current page.south west) rectangle ([yshift=14mm]current page.south east);
   \node[font=\sffamily\footnotesize,text=white] at ([yshift=7mm]current page.south)
-    {GRAFBAS 1.0 \textemdash\ Pure Intel 8080 Assembly \textemdash\ Direct PMD 85-3 VideoRAM};
+    {GRAFBAS 1.1 \textemdash\ Pure Intel 8080 Assembly \textemdash\ Direct PMD 85-3 VideoRAM};
 \end{tikzpicture}
 
 \vspace*{-12mm}
-{\sffamily\bfseries\color{white}\large TESLA PMD 85-3 \textbullet\ MIKROS 2.2 (CP/M 2.2) \hfill VERSION 1.0}
+{\sffamily\bfseries\color{white}\large TESLA PMD 85-3 \textbullet\ MIKROS 2.2 (CP/M 2.2) \hfill VERSION 1.1}
 
 \vspace{20mm}
-{\sffamily\bfseries\fontsize{40}{44}\selectfont\color{Navy} GRAFBAS 1.0}\\[6pt]
+{\sffamily\bfseries\fontsize{40}{44}\selectfont\color{Navy} GRAFBAS 1.1}\\[6pt]
 {\sffamily\LARGE\color{Teal} Complete Reference Manual}\\[10pt]
 {\sffamily\large\color{Slate} Microsoft BASIC-80 (MBASIC 5.0) Compatible Interactive Interpreter,\\
 Direct VideoRAM Graphics \& Software Blitter, and Native Intel 8080 Compiler}
@@ -187,7 +187,7 @@ Disk File I/O & CP/M 2.2 Sequential (\code{"I"}, \code{"O"}) \& Random-Access (\
 \chapter*{Preface \& Notation Conventions}
 \addcontentsline{toc}{chapter}{Preface \& Notation Conventions}
 
-This manual is the complete technical reference for \textbf{GRAFBAS 1.0}, a Microsoft BASIC-80 (Release 5.0 / MBASIC) and GW-BASIC graphics programming system engineered specifically for the Czechoslovak \textbf{TESLA PMD 85-3} microcomputer running \textbf{MIKROS 2.2} (CP/M 2.2).
+This manual is the complete technical reference for \textbf{GRAFBAS 1.1}, a Microsoft BASIC-80 (Release 5.0 / MBASIC) and GW-BASIC graphics programming system engineered specifically for the Czechoslovak \textbf{TESLA PMD 85-3} microcomputer running \textbf{MIKROS 2.2} (CP/M 2.2).
 
 Every binary in the GRAFBAS suite---\code{GBASIC.COM} (the interactive interpreter and editor), \code{GBASC.COM} (the native on-target Intel 8080 compiler), and \code{GRT.BIN} (the linkable runtime library)---is written in pure Intel 8080 assembly with zero Z80 instructions and zero external runtime dependencies.
 

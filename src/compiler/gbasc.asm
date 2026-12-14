@@ -15,6 +15,7 @@
         INCLUDE "cpm_io.asm"
 RT_INBUF:       DS 130          ; BDOS 10 / scratch buffer (compiler uses 0080H for args)
         INCLUDE "int16.asm"
+        INCLUDE "float32_regs.asm"
         INCLUDE "float32.asm"
         INCLUDE "tokenizer.asm"
         INCLUDE "codegen.asm"
@@ -36,7 +37,8 @@ C_TOK_LINE:     DS 136
 C_TOTAL_LINES:  DW 0
 
 ; --- Messages ---
-M_BANNER:   DB "GBASC 1.0 (PMD 85-3 / MIKROS 2.2 Compiler)", CH_CR, CH_LF, 0
+M_BANNER:   DB "GBASC 1.1 (PMD 85-3 / MIKROS 2.2)", 0
+M_256K:     DB " [256kB]", 0
 M_USAGE:    DB "Usage: GBASC file[.BAS] [out.COM]", CH_CR, CH_LF, 0
 M_OPEN_ERR: DB "Error: Cannot open input file", CH_CR, CH_LF, 0
 M_GRT_ERR:  DB "Error: GRT.BIN not found", CH_CR, CH_LF, 0
@@ -76,7 +78,7 @@ COMP_ERR:
     XCHG
     CALL RT_PUTS_Z
     CALL RT_CRLF
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 STR_NUMBUF: DS 24
 
@@ -92,8 +94,61 @@ GBASC_START:
     DAD D
     SHLD C_CODE_LIMIT
 
+    ; Probe PMD 85-3 256 kB RAM expansion (port 6DH)
+    XRA A
+    STA RT_BANK_CUR
+    MVI A, 33H
+    OUT PMD_RAM256_PORT
+    IN PMD_RAM256_PORT
+    CPI 33H
+    JNZ .NO_256K
+    XRA A
+    OUT PMD_RAM256_PORT
+    IN PMD_RAM256_PORT
+    ORA A
+    JNZ .NO_256K
+    ; 256 kB RAM present! Move expanded compiler tables (16 kB) into PG04 (C000H..FFFFH)
+    ; and reclaim all 7.25 kB of TPA BSS for C_CODE_BUF!
+    MVI A, 1
+    STA RT_BANK_CUR
+    MVI A, BSR_ALLRAM_ON
+    OUT PPI_CTRL
+    MVI A, 34H                  ; Map PG04 into REG3 (C000H..FFFFH)
+    OUT PMD_RAM256_PORT
+    LXI H, 0C000H
+    SHLD C_SYM_BASE             ; 4096 B: 256 symbols (C000H..CFFFH)
+    LXI H, 256
+    SHLD C_SYM_MAX
+    LXI H, 0D000H
+    SHLD C_LINE_BASE            ; 2048 B: 512 lines (D000H..D7FFH)
+    LXI H, 512
+    SHLD C_LINE_MAX
+    LXI H, 0D800H
+    SHLD C_LFIX_BASE            ; 2048 B: 512 forward jumps (D800H..DFFFH)
+    LXI H, 512
+    SHLD C_LFIX_MAX
+    LXI H, 0E000H
+    SHLD C_VFIX_BASE            ; 4096 B: 2048 var refs (E000H..EFFFH)
+    LXI H, 2048
+    SHLD C_VFIX_MAX
+    LXI H, 0F000H
+    SHLD C_DATA_BASE            ; 3584 B: DATA literal pool (F000H..FDFFH)
+    LXI H, 0FDFDH
+    SHLD C_DATA_LIM
+    LXI H, 0FE00H
+    SHLD C_STR_BASE             ; 512 B: string GC root table (FE00H..FFFFH)
+    LXI H, GBASC_BSS
+    SHLD C_CODE_BASE            ; +7.25 kB reclaimed into TPA code buffer!
+.NO_256K:
     LXI H, M_BANNER
     CALL RT_PUTS_Z
+    LDA RT_BANK_CUR
+    ORA A
+    JZ .BN_NL
+    LXI H, M_256K
+    CALL RT_PUTS_Z
+.BN_NL:
+    CALL RT_CRLF
 
     ; Parse command tail directly from 0080H (CPM_DMA) so underscores '_'
     ; in filenames (e.g. C:DEMO_GFX) are preserved (CP/M 2.2 CCP splits 005CH at '_'!)
@@ -104,7 +159,7 @@ GBASC_START:
     JC .HAVE_SRC
     LXI H, M_USAGE
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 .HAVE_SRC:
     ; Save remaining tail (HL, B) while parsing arg1 (DE, C) -> SRC_FCB
@@ -169,12 +224,12 @@ GBASC_START:
 .OPEN_SRC:
     LXI D, SRC_FCB
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JNZ .INIT_COMP
     LXI H, M_OPEN_ERR
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 .INIT_COMP:
     CALL CG_INIT
@@ -226,7 +281,7 @@ GBASC_START:
     ; Close input file
     LXI D, SRC_FCB
     MVI C, BDOS_CLOSE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ; Emit final JMP R_RT_END_PROG at end of compiled code
     LXI H, R_RT_END_PROG
     CALL EMIT_JMP
@@ -241,26 +296,26 @@ GBASC_START:
     CALL RT_PARSE_FCB
     LXI D, SRC_FCB
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JNZ .GRT_OK
     MVI A, 1                    ; Fallback to drive A:
     STA SRC_FCB
     LXI D, SRC_FCB
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JNZ .GRT_OK
     LXI H, M_GRT_ERR
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 .GRT_OK:
     LXI D, OUT_FCB
     MVI C, BDOS_DELETE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, OUT_FCB
     MVI C, BDOS_MAKE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JZ .WR_FAIL
 
@@ -276,10 +331,10 @@ GBASC_START:
     JZ .GRT_DONE
     LXI D, SRC_DMA
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, SRC_FCB
     MVI C, BDOS_READSEQ
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ORA A
     JNZ .WR_FAIL
     ; On sector 0, patch C_HDR_PATCH (10 bytes) into SRC_DMA+3..SRC_DMA+12
@@ -328,31 +383,30 @@ GBASC_START:
 .GRT_DONE:
     LXI D, SRC_FCB
     MVI C, BDOS_CLOSE
-    CALL CPM_BDOS
-    ; 2. Write compiled native 8080 machine code (C_CODE_BUF, C_OUT_CODE_LEN bytes)
-    LXI H, C_CODE_BUF
+    CALL RT_BDOS
+    ; 2. Write compiled native 8080 machine code (C_CODE_BASE, C_OUT_CODE_LEN bytes)
     LHLD C_OUT_CODE_LEN
     MOV B, H
     MOV C, L
-    LXI H, C_CODE_BUF
+    LHLD C_CODE_BASE
     CALL OUT_WRITE_BLOCK
-    ; 3. Write packed DATA table if non-empty (C_DATA_BUF, C_OUT_DATA_LEN bytes)
+    ; 3. Write packed DATA table if non-empty (C_DATA_BASE, C_OUT_DATA_LEN bytes)
     LHLD C_OUT_DATA_LEN
     MOV B, H
     MOV C, L
-    LXI H, C_DATA_BUF
+    LHLD C_DATA_BASE
     CALL OUT_WRITE_BLOCK
-    ; 3b. Write string GC root table if non-empty (C_STR_TBL, C_OUT_STR_LEN bytes)
+    ; 3b. Write string GC root table if non-empty (C_STR_BASE, C_OUT_STR_LEN bytes)
     LHLD C_OUT_STR_LEN
     MOV B, H
     MOV C, L
-    LXI H, C_STR_TBL
+    LHLD C_STR_BASE
     CALL OUT_WRITE_BLOCK
     ; 4. Flush final partial 128-byte sector
     CALL OUT_FLUSH
     LXI D, OUT_FCB
     MVI C, BDOS_CLOSE
-    CALL CPM_BDOS
+    CALL RT_BDOS
 
     ; Print summary!
     LXI H, M_OK1
@@ -399,12 +453,12 @@ GBASC_START:
     CALL RT_PUTS_Z
     LXI H, M_OK5
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 .WR_FAIL:
     LXI H, M_WR_ERR
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 ; ----------------------------------------------------------------------------
 ; COMPILE_ONE_LINE: Parse optional leading line number from SRC_LINE,
@@ -483,10 +537,10 @@ SRC_GETCH:
     JC .HAVE
     LXI D, SRC_DMA
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, SRC_FCB
     MVI C, BDOS_READSEQ
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ORA A
     JNZ .EOF
     XRA A
@@ -543,10 +597,10 @@ OUT_PUTCH:
     JC .DONE
     LXI D, OUT_DMA
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LXI D, OUT_FCB
     MVI C, BDOS_WRITESEQ
-    CALL CPM_BDOS
+    CALL RT_BDOS
     ORA A
     JNZ .ERR
     XRA A
@@ -559,7 +613,7 @@ OUT_PUTCH:
 .ERR:
     LXI H, M_WR_ERR
     CALL RT_PUTS_Z
-    JMP CPM_WBOOT
+    JMP RT_WBOOT
 
 OUT_FLUSH:
     LDA OUT_POS

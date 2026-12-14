@@ -56,6 +56,9 @@ BSR_SPK_ON      EQU 05H         ; PC2 = 1 (direct speaker high)
 BSR_ALLRAM_ON   EQU 08H         ; PC4 = 0 (disconnect ROM at E000H-FFFFH -> read VRAM!)
 BSR_ROM_ON      EQU 09H         ; PC4 = 1 (reconnect Monitor ROM at E000H-FFFFH)
 
+; Optional PMD 85-3 256 kB RAM expansion (16 x 16 kB pages, single-window port 6DH)
+PMD_RAM256_PORT EQU 6DH         ; [-|VRAM|REG1|REG0|PAGE3..0]; 33H=base, 34H=PG04 in REG3
+
 ; --- GRAFBAS Value Type Tags ---
 TY_INT          EQU 0           ; 16-bit signed integer (-32768..32767)
 TY_FLT          EQU 1           ; 32-bit MBF single-precision float

@@ -7,24 +7,7 @@
 ;   VAL_TYPE = TY_STR (2) -> pointer to 4-byte string descriptor in HL (also SVAL)
 ; ============================================================================
 
-VAL_TYPE:       DB 0
-IVAL:           DW 0
-SVAL:           DW 0
-
-; ----------------------------------------------------------------------------
-; Helper: Skip spaces at TXTPTR, returns A = current byte, HL = TXTPTR
-; ----------------------------------------------------------------------------
-SKIP_SP:
-    LHLD TXTPTR
-.L:
-    MOV A, M
-    CPI ' '
-    JNZ .DONE
-    INX H
-    JMP .L
-.DONE:
-    SHLD TXTPTR
-    RET
+; (VAL_TYPE, IVAL, SVAL, and SKIP_SP live in gbasic.asm REG0!)
 
 ; ----------------------------------------------------------------------------
 ; EVAL_EXPR: Evaluate general expression -> VAL_TYPE, HL/FAC
@@ -1565,23 +1548,9 @@ FN_INSTR:
 ; --- Hardware & Graphics Functions ---
 FN_PEEK:
     CALL ARG1_INT
-    ; Safe AllRAM if peeking E000H-FFFFH
-    MOV A, H
-    CPI 0E0H
-    JC .LOW_PEEK
-    PUSH H
-    CALL GFX_ENTER_VRAM
-    POP H
-    MOV L, M
+    CALL RT_PEEK_BYTE
+    MOV L, A
     MVI H, 0
-    PUSH H
-    CALL GFX_LEAVE_VRAM
-    POP H
-    JMP .PEEK_RET
-.LOW_PEEK:
-    MOV L, M
-    MVI H, 0
-.PEEK_RET:
     SHLD IVAL
     MVI A, TY_INT
     STA VAL_TYPE
@@ -1698,7 +1667,7 @@ FN_USR:
     CALL EVAL_EXPR
     CALL EXPECT_RP
     POP H                       ; HL = target address
-    SHLD .USR_ADDR
+    SHLD RT_MC_ADDR
     LDA VAL_TYPE
     CPI TY_INT
     JZ .U_INT
@@ -1707,7 +1676,7 @@ FN_USR:
     ; TY_FLT: A=4, HL=FAC
     MVI A, 4
     LXI H, FAC
-    CALL .USR_JMP
+    CALL RT_CALL_MC
     MVI A, TY_FLT
     STA VAL_TYPE
     RET
@@ -1717,7 +1686,7 @@ FN_USR:
     LHLD IVAL
     XCHG
     LXI H, IVAL
-    CALL .USR_JMP
+    CALL RT_CALL_MC
     MVI A, TY_INT
     STA VAL_TYPE
     RET
@@ -1726,13 +1695,10 @@ FN_USR:
     MVI A, 3
     LHLD SVAL
     XCHG
-    CALL .USR_JMP
+    CALL RT_CALL_MC
     MVI A, TY_STR
     STA VAL_TYPE
     RET
-.USR_JMP:
-    DB 0C3H                     ; JMP .USR_ADDR
-.USR_ADDR: DW 0
 
 ; --- Extended MBASIC-80 Functions ---
 FN_OCT:

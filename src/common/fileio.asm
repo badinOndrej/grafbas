@@ -176,12 +176,12 @@ RT_FIO_BDOS_BUF:
     CALL RT_FIO_FLD_PTR
     XCHG
     MVI C, BDOS_SETDMA
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     POP B                       ; Restore C = bdos_fn
     PUSH H
     XCHG                        ; DE = FCB
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     RET
 
@@ -228,7 +228,7 @@ RT_FIO_COMP_LOF:
     JNZ .ZR
     LXI D, RT_REN_FCB
     MVI C, BDOS_COMPSIZE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     LDA RT_REN_FCB + 33
     MOV E, A
     LDA RT_REN_FCB + 34
@@ -360,7 +360,7 @@ RT_FIO_OPEN:
     PUSH H
     XCHG                        ; DE = FCB
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     CPI 0FFH
     JNZ .R_OPENED
@@ -368,7 +368,7 @@ RT_FIO_OPEN:
     PUSH H
     XCHG
     MVI C, BDOS_MAKE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     CPI 0FFH
     JZ .ERR_DF
@@ -387,7 +387,7 @@ RT_FIO_OPEN:
     PUSH H
     XCHG
     MVI C, BDOS_OPEN
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     CPI 0FFH
     JZ .ERR_FN
@@ -408,12 +408,12 @@ RT_FIO_OPEN:
     PUSH H
     XCHG
     MVI C, BDOS_DELETE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     PUSH H
     XCHG
     MVI C, BDOS_MAKE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     CPI 0FFH
     JZ .ERR_DF
@@ -485,7 +485,7 @@ RT_FIO_CLOSE_SLOT:
     PUSH H
     XCHG                        ; DE = FCB
     MVI C, BDOS_CLOSE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     POP H
     MVI A, FIO_OFF_MODE
     CALL RT_FIO_FLD_PTR
@@ -1248,7 +1248,7 @@ RT_FIO_KILL:
     CALL RT_PARSE_FCB
     LXI D, RT_REN_FCB
     MVI C, BDOS_DELETE
-    CALL CPM_BDOS
+    CALL RT_BDOS
     CPI 0FFH
     JZ .NF
     ORA A

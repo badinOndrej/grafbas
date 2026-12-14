@@ -3,7 +3,7 @@
 **GRAFBAS** je ucelený grafický BASIC pro československý 8bitový mikropočítač **TESLA PMD 85-3** (procesor **MHB8080A / Intel 8080 @ 2 MHz**) provozovaný pod operačním systémem **MIKROS 2.2** (port CP/M 2.2).
 
 Projekt obsahuje:
-1. **`GBASIC.COM`** – interaktivní interpret jazyka BASIC (dialekt typu **MBASIC-80 / GW-BASIC**) s přímým ukládáním/načítáním ASCII `.BAS` souborů přes CP/M 2.2 BDOS a rychlou přímou grafikou do videopaměti PMD 85-3.
+1. **`GBASIC.COM` (+ volitelný `GBASIC.OVL`)** – interaktivní interpret jazyka BASIC (dialekt typu **MBASIC-80 / GW-BASIC**) s přímým ukládáním/načítáním ASCII `.BAS` souborů přes CP/M 2.2 BDOS, rychlou přímou grafikou do videopaměti PMD 85-3 a automatickou podporou **rozšíření 256 kB RAM** (port `6DH` – při přítomnosti `GBASIC.OVL` uvolní dalších **+15.3 kB** volné paměti).
 2. **`GBASC.COM` + `GRT.BIN`** – **nativní kompilátor** běžící přímo na PMD 85-3 pod MIKROS 2.2, který překládá zdrojové `.BAS` soubory přímo do samostatně spustitelných nativních `.COM` programů ve strojovém kódu Intel 8080 (běhovou knihovnu `GRT.BIN` při linkování proudově připojuje z disku, takže samotný kompilátor zabírá jen ~16.4 kB RAM a ponechává přes 17 kB pro překládaný kód).
 3. **`tools/asm8080.py` a `tools/pmd_sim.py`** – vlastní čistý dvoupřechodový cross-assembler pro Intel 8080 a hardwarový simulátor PMD 85-3 + MIKROS 2.2 (včetně emulace překryvu Monitor ROM / VideoRAM na `E000H–FFFFH` přes `PC4` obvodu 8255 a exportu obrazovky 288×256 do PNG).
 4. **`docs/GRAFBAS_Manual.pdf`** – kompletní referenční příručka v angličtině (47 stran, A–Z reference všech příkazů a funkcí, grafika/blitter, diskové I/O, kompilátor i rozhraní strojového kódu 8080; generovaná přes `make manual` z `docs/grafbas_manual.tex`).
@@ -98,7 +98,7 @@ Vestavěný MONITOR v PMD 85-3 (`E000H–FFFFH`) nabízí základní podprogramy
 ### 1. Interaktivní interpret (`GBASIC.COM`)
 ```text
 A>GBASIC
-GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)
+GRAFBAS 1.1 (PMD 85-3 / MIKROS 2.2)
 19426 Bytes free
 Ok
 10 CLS: CIRCLE (144, 128), 60, 1: PAINT (144, 128), 1
@@ -116,16 +116,17 @@ A>GBASIC AHOJ.BAS
 Kompilátor běží přímo pod MIKROS 2.2 na PMD 85-3 a vytvoří samostatný `.COM` program:
 ```text
 A>GBASC DEMOGFX.BAS
-GBASC 1.0 (PMD 85-3 / MIKROS 2.2 Compiler)
+GBASC 1.1 (PMD 85-3 / MIKROS 2.2)
 Compiled 41 lines -> 15761 bytes (.COM), code=1458B vars=42B
 
 A>DEMOGFX
 ```
 
 ### Paměťové nároky (TPA `0100H..A000H`+ pod MIKROS 2.2)
-- `GBASIC.COM`: **~31.8 kB** rezidentně (`31 783 B` po uvolnění startovacího kódu v `PROG_MEM`, **~12 kB** volné RAM na reálném PMD 85-3 / MIKROS 2.2; s přepínačem `GBASIC /F:0` dalších **+528 B** volné RAM; zásobník pro `PAINT` se alokuje dynamicky a řetězcový GC průběžně kompaktuje paměť).
-- `GBASC.COM`: **~16.4 kB** (`16 382 B`, při linkování proudově načítá `GRT.BIN` z aktuálního disku nebo `A:` → přes **17 kB** volné RAM pro generovaný strojový kód!).
-- Výsledný kompilovaný `.COM`: **~17.5 kB** běhová knihovna `GRT.BIN` (`17 463 B`) + nativní strojový kód uživatele (~53× rychlejší smyčky než v interpretu!).
+- `GBASIC.COM` (standardní 64 kB PMD 85-3): **~32.1 kB** rezidentně (`32 081 B` po uvolnění startovacího kódu v `PROG_MEM`, **~12 kB** volné RAM na reálném PMD 85-3 / MIKROS 2.2; s přepínačem `GBASIC /F:0` dalších **+528 B** volné RAM; zásobník pro `PAINT` se alokuje dynamicky a řetězcový GC průběžně kompaktuje paměť).
+- `GBASIC.COM` + `GBASIC.OVL` (**256 kB RAM rozšíření**, port `6DH`): při startu automaticky detekuje 256 kB RAM, načte 15.7 kB overlay `GBASIC.OVL` do stránky `PG04` (spouštěný v `REG3` `C000H–FFFFH` bez ovlivnění zobrazení) a uvolní **+15.3 kB** spojité TPA (`PROG_START_PTR = 40ECH` → **~27 kB** volné RAM, resp. **~27.5 kB** s `/F:0`!). Bez 256 kB RAM nebo bez `GBASIC.OVL` bezchybně běží v klasickém 64 kB režimu.
+- `GBASC.COM`: **~16.6 kB** (`16 617 B`, při linkování proudově načítá `GRT.BIN` z aktuálního disku nebo `A:` → přes **17 kB** volné RAM pro generovaný kód na 64 kB; na **256 kB PMD 85-3** automaticky přesune rozšířené tabulky kompilátoru do `PG04` — až 256 symbolů, 512 řádků, 512 skoků, 2 048 odkazů, 3.5 kB `DATA` — a uvolní dalších **+7.25 kB** v TPA pro generovaný kód!).
+- Výsledný kompilovaný `.COM`: **~19.5 kB** běhová knihovna `GRT.BIN` (`19 525 B` včetně kompaktní relokační tabulky) + nativní strojový kód uživatele (~53× rychlejší smyčky než v interpretu!). Jeden a týž `.COM` je 100% zpětně kompatibilní se 64 kB PMD 85-3 a na **256 kB PMD 85-3** při startu automaticky přerelokuje horní část knihovny (`float32`, `math32`, `fileio`, `using`) do `PG04` a uvolní **+8.5 kB** pro `DIM` pole (`RT_LO_HEAP` → i zkompilovaný `BOING256.COM` běží 7× rychleji!).
 
 ---
 
@@ -157,6 +158,6 @@ grafbas/
 │   ├── runtime/           # Samostatný runtime GRT.BIN pro kompilované .COM programy
 │   ├── interp/            # Interaktivní interpret GBASIC.COM
 │   └── compiler/          # Nativní kompilátor GBASC.COM (běží přímo na PMD 85-3 / MIKROS 2.2)
-├── examples/              # Ukázkové programy (demogfx.bas, donkey.bas, sine.bas, mandel.bas, bench.bas)
+├── examples/              # Ukázkové programy (boing256.bas, demogfx.bas, donkey.bas, sine.bas, mandel.bas, bench.bas)
 └── tests/                 # Automatické jednotkové a integrační testy
 ```

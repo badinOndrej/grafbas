@@ -490,7 +490,7 @@ GET_LVALUE:
     INX H
     SHLD TXTPTR                 ; Skip '('
     CALL PUSH_IDENT
-    CALL EVAL_INT               ; HL = idx1
+    CALL B_EVAL_INT             ; HL = idx1
     PUSH H                      ; Stack: idx1
     CALL SKIP_SP
     LHLD TXTPTR
@@ -500,7 +500,7 @@ GET_LVALUE:
     ; 2D array
     INX H
     SHLD TXTPTR
-    CALL EVAL_INT               ; HL = idx2
+    CALL B_EVAL_INT             ; HL = idx2
     PUSH H                      ; Stack: idx1, idx2
     MVI A, 2
     JMP .EXPECT_RP

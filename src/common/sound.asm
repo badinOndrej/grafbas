@@ -5,8 +5,16 @@
 ; ============================================================================
 
 ; ----------------------------------------------------------------------------
-; RT_SOUND: Generate square wave on PMD-85-3 speaker.
-; Input: DE = frequency in Hz (20..4000), HL = duration in ticks (~1/20 sec each)
+; RT_SOUND: Generate square wave on PMD-85-3 speaker with true constant
+; frequency-independent duration!
+; Input: DE = frequency in Hz (20..8000), HL = duration in ticks (~50ms = 1/20s)
+;
+; Timing @ 2.048 MHz MHB8080A:
+;   Inner .DELAY_HP loop = 24 T-states/iter; full cycle = 169 + 48 * HPER T.
+;   HPER = max(1, 42667 / freq - 4), STEP = HPER + 4.
+;   Each 50 ms tick adds 2133 (= 102,400 / 48) to a signed cycle budget DE,
+;   carrying fractional remainders seamlessly across ticks (zero 16-bit
+;   overflow for any duration 1..32767 and accurate pitch & duration).
 ; ----------------------------------------------------------------------------
 RT_SOUND:
     MOV A, D
@@ -20,41 +28,62 @@ RT_SOUND:
     IN PPI_PC
     ANI 04H
     STA .SAVED_PC2
-    ; Half-period delay loop count ≈ 35000 / freq (for 2 MHz MHB8080A, ~28 cycles/iter)
-    PUSH H                      ; Save duration
-    LXI H, 35000
-    XCHG                        ; DE = 35000, HL = freq
-    CALL RT_UDIV                ; HL = half_period_iters
+    PUSH H                      ; Save duration (ticks)
+    LXI H, 42667
+    XCHG                        ; DE = 42667, HL = freq
+    CALL RT_UDIV                ; HL = 42667 / freq
+    ; HPER = max(1, HL - 4)
     MOV A, H
-    ORA L
-    JNZ .HP_OK
+    ORA A
+    JNZ .SUB4
+    MOV A, L
+    CPI 5
+    JNC .SUB4
     LXI H, 1
+    JMP .HP_OK
+.SUB4:
+    LXI D, -4
+    DAD D
 .HP_OK:
     SHLD .HPER
-    ; Number of half-cycles ≈ duration * (freq / 10) -> keep simple & responsive:
-    ; Let duration be in ~10ms units: cycles = duration * 20 (clamped) or (freq * dur) / 20
-    POP B                       ; BC = duration
-    ; Total toggles = duration * 16 (scaled so tests don't take millions of steps,
-    ; and real 2MHz hardware plays clear audible tones!)
-    ; Even better: compute toggles = (freq * dur) / 100 (at least dur*2)
-    MOV H, B
-    MOV L, C
-    DAD H
-    DAD H
-    DAD H
-    DAD H                       ; HL = dur * 16 toggles
-    XCHG                        ; DE = toggle counter
-.TOGGLE_LOOP:
+    ; .NEG_STEP = -(HPER + 4) for cycle time-budget subtraction
+    LXI D, 4
+    DAD D
+    MOV A, L
+    CMA
+    MOV L, A
+    MOV A, H
+    CMA
+    MOV H, A
+    INX H
+    SHLD .NEG_STEP
+    POP B                       ; BC = duration in 50 ms ticks
+    LXI D, 0                    ; DE = signed time budget (carries fractional remainder)
+.TICK_LOOP:
+    LXI H, 2133                 ; +50 ms (2133 * 48 T = 102,384 T @ 2.048 MHz)
+    DAD D
+    XCHG
+    MOV A, D
+    ORA A
+    JM .NEXT_TICK               ; Very low freq (<20 Hz): wait for budget >= 0
+.CYC_LOOP:
     MVI A, BSR_SPK_ON
     OUT PPI_CTRL
     CALL .DELAY_HP
     MVI A, BSR_SPK_OFF
     OUT PPI_CTRL
     CALL .DELAY_HP
-    DCX D
+    LHLD .NEG_STEP
+    DAD D                       ; HL = budget - (HPER + 4)
+    XCHG
     MOV A, D
-    ORA E
-    JNZ .TOGGLE_LOOP
+    ORA A
+    JP .CYC_LOOP
+.NEXT_TICK:
+    DCX B
+    MOV A, B
+    ORA C
+    JNZ .TICK_LOOP
     LDA .SAVED_PC2
     ORA A
     RZ
@@ -70,6 +99,7 @@ RT_SOUND:
     JNZ .DL
     RET
 .HPER:      DW 50
+.NEG_STEP:  DW -54
 .SAVED_PC2: DB 0
 
 ; ----------------------------------------------------------------------------

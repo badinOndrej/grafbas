@@ -2027,8 +2027,8 @@ CG_ON:
     SHLD C_TXTPTR
     JMP .TL
 .TD:
-    POP H                       ; count_off
-    LXI D, C_CODE_BUF
+    POP D                       ; count_off
+    LHLD C_CODE_BASE
     DAD D
     MOV M, B
     RET
@@ -2716,8 +2716,9 @@ C_DATA_EMIT:
     PUSH H
     PUSH D
     PUSH PSW
+    LHLD C_DATA_LIM
+    XCHG
     LHLD C_DATA_PTR
-    LXI D, C_DATA_BUF + C_MAX_DATA - 2
     MOV A, E
     SUB L
     MOV A, D

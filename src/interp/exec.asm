@@ -3,16 +3,12 @@
 ; ============================================================================
 
 ; --- Execution State ---
-TXTPTR:         DW 0            ; Current execution pointer inside tokenized line
-CUR_LINE_PTR:   DW 0            ; Pointer to current line header (0 = direct mode)
-CUR_LINE_NUM:   DW 0            ; Current line number (0FFFFH = direct mode)
+; (TXTPTR, CUR_LINE_PTR, CUR_LINE_NUM, RUNNING, DATA_PTR live in gbasic.asm REG0!)
 CONT_TXTPTR:    DW 0            ; Saved TXTPTR for CONT after STOP
 CONT_LINE_PTR:  DW 0
-RUNNING:        DB 0            ; 1 = running program, 0 = direct mode
 
 ; DATA / READ pointer
 DATA_LINE_PTR:  DW 0            ; Line header containing current DATA (0 = none/reset)
-DATA_PTR:       DW 0            ; Byte pointer inside DATA statement (0 = need next DATA)
 
 ; Control-Flow Stacks
 MAX_GOSUB       EQU 12
@@ -1979,8 +1975,7 @@ STMT_POKE:
     CALL EVAL_INT               ; val in L
     POP D                       ; DE = addr
     MOV A, L
-    STAX D
-    RET
+    JMP RT_POKE_BYTE
 
 STMT_OUT:
     CALL EVAL_INT
@@ -2947,7 +2942,7 @@ STMT_CALL:
     MOV D, M
     XCHG
 .CL_ADDR:
-    SHLD .CL_TARGET
+    SHLD RT_MC_ADDR
     MVI B, 0                    ; B = arg count (0..12)
     CALL SKIP_SP
     CPI '('
@@ -3002,8 +2997,7 @@ STMT_CALL:
     XCHG
     LHLD RT_CALL_ARGS
 .CL_DO:
-    DB 0C3H                     ; Tail JMP to target (RET returns to RUN_LOOP!)
-.CL_TARGET: DW 0
+    JMP RT_CALL_MC              ; Bank-safe tail call to target (RET returns to RUN_LOOP!)
 
 ; NULL n (0..255 NUL bytes after CRLF)
 STMT_NULL:

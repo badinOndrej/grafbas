@@ -6,7 +6,7 @@
 Start GRAFBAS from the MIKROS 2.2 command prompt:
 \begin{lstlisting}
 A>GBASIC                    ' Start interactive session (/F:3 default)
-GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)
+GRAFBAS 1.1 (PMD 85-3 / MIKROS 2.2)
 11207 Bytes free
 Ok
 
@@ -14,6 +14,16 @@ A>GBASIC /F:0               ' Reserve 0 data-file slots (+528 bytes extra RAM!)
 A>GBASIC DEMOGFX.BAS        ' Auto-load and run DEMOGFX.BAS immediately
 A>GBASIC /F:1 C:DONKEY      ' Combine /F:0..3 with startup .BAS filename
 \end{lstlisting}
+
+\begin{notebox}[Automatic 256\,kB RAM Expansion Overlay (\code{GBASIC.OVL})]
+On a PMD 85-3 (or RM-TEAM PMD 85 Emulator) configured with the experimental 256\,kB RAM expansion (port \code{6DH}), \code{GBASIC.COM} automatically probes port \code{6DH} at startup and loads \code{GBASIC.OVL} (15.7\,kB) from the current drive or \code{A:} into page \code{PG04} (executed at \code{C000H--FFFFH} while the independent Video-CPU continues displaying \code{PG03} without flicker). After verifying the 8-byte build signature, \code{GBASIC} reclaims \textbf{+15.3\,kB} of contiguous TPA (\code{40ECH..7E51H}), displaying \code{[256kB]} in the startup banner and raising free BASIC RAM to \textbf{$\sim$27\,kB}---enough for RAM-intensive demos such as \code{examples/boing256.bas} (16 pre-rendered 78$\times$76 3D Boing Ball sprites occupying 15.9\,kB of \kw{GET}/\kw{PUT} arrays, animating flicker-free at $\sim$9\,FPS in interpreted BASIC). If 256\,kB RAM or a matching \code{GBASIC.OVL} is absent, \code{GBASIC.COM} silently falls back to standard 64\,kB operation.
+\end{notebox}
+
+\begin{figure}[H]
+\centering
+\setlength{\fboxsep}{2pt}\fcolorbox{Navy}{black}{\includegraphics[width=0.52\textwidth]{images/boing256.png}}
+\caption{\code{BOING256.BAS} running in \code{GBASIC.COM} + \code{GBASIC.OVL} (256\,kB mode): 16 pre-rendered 78$\times$76 3D frames (15.9\,kB of \kw{GET}/\kw{PUT} sprite arrays) animating flicker-free at $\sim$9\,FPS on a 2\,MHz PMD 85-3.}
+\end{figure}
 
 At the \code{Ok} prompt, \code{GBASIC.COM} operates in two modes:
 \begin{itemize}
