@@ -42,7 +42,8 @@ FERR_BR         EQU 63          ; Bad record number
 FERR_NM         EQU 64          ; Bad file name
 
 ; Runtime state
-RT_FIO_SLOTS:    DW 0           ; Base address of 704-byte slot table
+RT_FIO_SLOTS:    DW 0           ; Base address of dynamic slot table
+RT_FIO_LIMIT:    DB RT_FIO_MAX  ; Active file slot count (0..3, MBASIC /F:n)
 RT_FIO_CUR_SLOT: DW 0           ; Active slot for PRINT#/WRITE#/INPUT#/FIELD
 RT_FIO_FLDOFF:   DB 0           ; Running byte offset for FIELD statement
 RT_FIO_ERR:      DB 0           ; Deferred I/O error code during RT_PUTCH (61=DF)
@@ -66,19 +67,23 @@ RT_FIO_INIT:
     LXI D, FIO_OFF_MODE
     DAD D
     LXI D, RT_FIO_SLOT_SZ
-    MVI B, RT_FIO_MAX
+    LDA RT_FIO_LIMIT
+    ORA A
+    JZ .Z_DONE
+    MOV B, A
 .Z:
     MVI M, FIO_CLOSED
     DAD D
     DCR B
     JNZ .Z
+.Z_DONE:
     XRA A
     STA RT_FIO_ERR
     POP H
     RET
 
 ; ----------------------------------------------------------------------------
-; RT_FIO_GET_SLOT: Validate filenum in HL (1..RT_FIO_MAX) -> HL = slot ptr.
+; RT_FIO_GET_SLOT: Validate filenum in HL (1..RT_FIO_LIMIT) -> HL = slot ptr.
 ; Returns CY=0 on success, CY=1 with A=FERR_BN (52) on invalid file number.
 ; ----------------------------------------------------------------------------
 RT_FIO_GET_SLOT:
@@ -88,9 +93,11 @@ RT_FIO_GET_SLOT:
     MOV A, L
     ORA A
     JZ .BAD
-    CPI RT_FIO_MAX + 1
-    JNC .BAD
-    DCR A                       ; 0..3
+    LDA RT_FIO_LIMIT
+    CMP L
+    JC .BAD                     ; L > RT_FIO_LIMIT -> Bad file number
+    MOV A, L
+    DCR A                       ; 0..2
     LHLD RT_FIO_SLOTS
     ORA A
     JZ .OK
@@ -496,7 +503,10 @@ RT_FIO_CLOSE_ALL:
     MOV A, H
     ORA L
     RZ                          ; Not initialized yet
-    MVI B, RT_FIO_MAX
+    LDA RT_FIO_LIMIT
+    ORA A
+    RZ                          ; /F:0 -> no file slots
+    MOV B, A
 .LOOP:
     PUSH B
     PUSH H

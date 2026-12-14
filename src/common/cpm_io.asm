@@ -19,7 +19,7 @@ RT_CUR_VAL:     DB 0            ; Hidden MIKROS cursor byte (0 = not hidden)
 RT_OPT_BASE:    DB 0            ; OPTION BASE 0 or 1
 RT_TRACE_ON:    DB 0            ; TRON / TROFF flag
 RT_USR_TBL:     DS 20           ; DEF USR0..USR9 addresses (10 x 2 bytes)
-RT_CALL_ARGS:   DS 24           ; CALL parameter pointer block (for >3 args, Appendix C.4)
+RT_CALL_ARGS    EQU RT_INBUF + 72 ; 24B CALL parameter pointer block (overlays RT_INBUF)
 
 ; ----------------------------------------------------------------------------
 ; RT_RESTORE_CUR: If RT_GCLS hid MIKROS's underline cursor, XOR it back into
@@ -370,7 +370,7 @@ RT_PUTS_LEN:
 RT_READLINE:
     PUSH H
     CALL RT_RESTORE_CUR
-    MVI A, 126
+    MVI A, 125                  ; 2B header + 125 chars + NUL = 128B (fits CPM_DMA!)
     STA RT_INBUF
     LXI D, RT_INBUF
     MVI C, BDOS_READBUF
@@ -598,7 +598,9 @@ RT_BDOS_CALL:
     POP B
     RET
 
-RT_INBUF:       DS 130          ; BDOS 10 buffer: [maxlen, actual, data...]
+; Note: RT_INBUF (128..130 B) is defined by each top-level target (gbasic/gbasc/grt).
+; RT_REN_FCB (52 B) safely aliases RT_INBUF (NAME never overlaps with INPUT/USING).
+RT_REN_FCB      EQU RT_INBUF
 
 ; ----------------------------------------------------------------------------
 ; RT_CPM_RESET: CP/M BDOS 13 (Reset Disk System)
@@ -652,8 +654,6 @@ RT_CPM_RENAME:
 .REN_FAIL:
     STC
     RET
-
-RT_REN_FCB:     DS 52           ; 16B old + 36B new FCB scratch
 
 ; ----------------------------------------------------------------------------
 ; RT_NEXT_CMD_ARG: Extract next whitespace-delimited token from CP/M command

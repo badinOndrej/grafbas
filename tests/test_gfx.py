@@ -24,6 +24,7 @@ def run_gfx_asm(body: str) -> PMD85Simulator:
         JMP TEST_START
         INCLUDE "equ.inc"
         INCLUDE "cpm_io.asm"
+RT_INBUF EQU CPM_DMA
         INCLUDE "int16.asm"
         INCLUDE "float32.asm"
         INCLUDE "math32.asm"

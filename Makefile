@@ -60,7 +60,7 @@ demos: all
 
 manual: docs/GRAFBAS_Manual.pdf
 
-docs/GRAFBAS_Manual.pdf: docs/grafbas_manual.tex $(wildcard docs/chapters/*.tex)
+docs/GRAFBAS_Manual.pdf: docs/grafbas_manual.tex $(wildcard docs/chapters/*.tex) $(wildcard docs/images/*.png)
 	cd docs && pdflatex -interaction=nonstopmode -halt-on-error -jobname=GRAFBAS_Manual grafbas_manual.tex
 	cd docs && pdflatex -interaction=nonstopmode -halt-on-error -jobname=GRAFBAS_Manual grafbas_manual.tex
 	rm -f docs/GRAFBAS_Manual.aux docs/GRAFBAS_Manual.log docs/GRAFBAS_Manual.out docs/GRAFBAS_Manual.toc

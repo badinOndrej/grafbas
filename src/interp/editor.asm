@@ -738,7 +738,7 @@ EDIT_ORIG_LEN:  DB 0
 EDIT_CNT:       DB 0            ; Repeat count [i] (default 1)
 EDIT_CH:        DB 0            ; Search/kill target char
 ; Shared direct-mode scratch: EDIT never runs concurrently with REPL or INPUT!
-EDIT_BUF        EQU REPL_LINE   ; Working ASCII line body (132 B)
+EDIT_BUF        EQU REPL_LINE   ; Working ASCII line body (128 B in CPM_DMA)
 EDIT_ORIG       EQU RT_INBUF    ; Original ASCII copy for 'A' command (130 B)
 
 CMD_EDIT:
@@ -755,10 +755,10 @@ CMD_EDIT:
     MOV A, B
     STA EDIT_LEN
     STA EDIT_ORIG_LEN
-    ; Backup EDIT_BUF -> EDIT_ORIG (130 bytes)
+    ; Backup EDIT_BUF -> EDIT_ORIG (128 bytes)
     LXI H, EDIT_BUF
     LXI D, EDIT_ORIG
-    MVI B, 130
+    MVI B, 128
 .EBK:
     MOV A, M
     STAX D
@@ -1105,7 +1105,7 @@ CMD_EDIT:
     STA EDIT_LEN
     LXI H, EDIT_ORIG
     LXI D, EDIT_BUF
-    MVI B, 130
+    MVI B, 128
 .EAB:
     MOV A, M
     STAX D

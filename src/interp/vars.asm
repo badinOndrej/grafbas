@@ -39,7 +39,7 @@ IDENT_BUF:      DS 18           ; Up to 16 chars + NUL
 ; DEF FN table (up to 8 single-line user functions):
 ; Each entry (22 bytes): [fn_name(1B: 'A'..'Z'), param_len(1B), param_type(1B),
 ;                         param_name(16B), body_ptr(2B), active(1B)]
-MAX_FNS         EQU 8
+MAX_FNS         EQU 5
 FN_ENTRY_SZ     EQU 22
 FN_TABLE:       DS MAX_FNS * FN_ENTRY_SZ
 
@@ -68,8 +68,8 @@ VARS_CLEAR:
     SHLD HEAP_START
     SHLD HEAP_END
     MVI M, 0                    ; End-of-heap sentinel
-    ; Update string pool limit = HEAP_END + 64
-    LXI D, 64
+    ; Update string pool limit = HEAP_END + 16
+    LXI D, 16
     DAD D
     XCHG
     LHLD STR_TOP
@@ -671,7 +671,7 @@ POP_IDENT:
     RET
 
 IDENT_STK_SP:   DW IDENT_STK
-IDENT_STK:      DS 72           ; 4 nested array subscript levels * 18 bytes
+IDENT_STK:      DS 54           ; 3 nested array subscript levels * 18 bytes
 
 ; ----------------------------------------------------------------------------
 ; ERASE_ARRAY: Erase array described by IDENT_* from unified heap, compacting

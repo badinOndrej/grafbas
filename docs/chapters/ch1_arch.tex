@@ -2,20 +2,20 @@
 \chapter{System Architecture \& TESLA PMD 85-3 Hardware}
 % ============================================================================
 
-\textbf{GRAFBAS} is a complete BASIC-80 and graphics development environment built for the \textbf{TESLA PMD 85-3} (MHB8080A / Intel 8080A CPU clocked at 2.048\,MHz, 64\,KB DRAM) running \textbf{MIKROS 2.2} (a Czechoslovak adaptation of Digital Research CP/M 2.2).
+\textbf{GRAFBAS} is a complete BASIC-80 and graphics development environment built for the \textbf{TESLA PMD 85-3} (MHB8080A / Intel 8080A CPU clocked at 2.048\,MHz, 64\,kB DRAM) running \textbf{MIKROS 2.2} (a Czechoslovak adaptation of Digital Research CP/M 2.2).
 
 The distribution consists of three native CP/M files:
 \begin{itemize}
-  \item \textbf{\code{GBASIC.COM}} (\code{31,630} bytes, ends at \code{7C8EH}): Interactive tokenized BASIC interpreter, full MBASIC-80 line editor (\kw{EDIT}), \kw{AUTO}/\kw{RENUM}/\kw{MERGE}, \kw{PRINT USING}, CP/M disk file I/O, mark-compact string garbage collector, and direct PMD 85-3 VideoRAM graphics.
-  \item \textbf{\code{GBASC.COM}} (\code{16,458} bytes, ends at \code{414AH}): Native on-target Intel 8080 BASIC compiler. Reads ASCII \code{.BAS} files directly on the PMD 85-3 and emits standalone native \code{.COM} executables in a single pass with forward-reference backpatching---no external assembler or linker required.
-  \item \textbf{\code{GRT.BIN}} (\code{17,032} bytes, ends at \code{4388H}): Shared Intel 8080 runtime library streamed from disk by \code{GBASC.COM} into the start (\code{0100H}) of every generated \code{.COM} executable.
+  \item \textbf{\code{GBASIC.COM}} (\code{32,052}\,B on disk, \code{31,783}\,B resident after reclaiming \code{269}\,B of startup code at \code{7D27H}): Interactive tokenized BASIC interpreter, full MBASIC-80 line editor (\kw{EDIT}), \kw{AUTO}/\kw{RENUM}/\kw{MERGE}, \kw{PRINT USING}, CP/M disk file I/O (configurable via \code{/F:0..3}), mark-compact string garbage collector, and direct PMD 85-3 VideoRAM graphics.
+  \item \textbf{\code{GBASC.COM}} (\code{16,382} bytes, ends at \code{40FEH}): Native on-target Intel 8080 BASIC compiler. Reads ASCII \code{.BAS} files directly on the PMD 85-3 and emits standalone native \code{.COM} executables in a single pass with forward-reference backpatching---no external assembler or linker required.
+  \item \textbf{\code{GRT.BIN}} (\code{17,463} bytes, ends at \code{4537H}): Shared Intel 8080 runtime library streamed from disk by \code{GBASC.COM} into the start (\code{0100H}) of every generated \code{.COM} executable.
 \end{itemize}
 
 % ----------------------------------------------------------------------------
 \section{PMD 85-3 VideoRAM Architecture}
 % ----------------------------------------------------------------------------
 
-Unlike systems with character-only CRTCs, the TESLA PMD 85-3 has a pure bitmap framebuffer occupying the top \textbf{16\,KB} of its 64\,KB address space (\code{C000H--FFFFH}).
+Unlike systems with character-only CRTCs, the TESLA PMD 85-3 has a pure bitmap framebuffer occupying the top \textbf{16\,kB} of its 64\,kB address space (\code{C000H--FFFFH}).
 
 \subsection{Scanline Stride \& Hidden Scratchpad}
 The display has \textbf{256 scanlines} ($Y = 0$ at top to $Y = 255$ at bottom), each allocated a \textbf{64-byte} stride in memory ($256 \times 64 = 16,384$ bytes):
@@ -36,7 +36,7 @@ Because every scanline stride is an exact power of two (64 bytes), the byte addr
 \]
 
 \subsection{AllRAM \code{PC4} Paging Safety (\code{E000H--FFFFH})}
-On the PMD 85-3, the 8\,KB Monitor ROM (\code{E000H--FFFFH}) overlays the \textbf{lower half of VideoRAM} ($Y = 128..255$) for CPU \emph{reads} (CPU writes always pass through to VideoRAM). If software tries to read or read-modify-write a pixel at $Y \ge 128$ while ROM is enabled, it reads Monitor ROM opcodes instead of VideoRAM pixels---corrupting lines, circles, \kw{PAINT}, \kw{POINT}, and \kw{GET}/\kw{PUT}.
+On the PMD 85-3, the 8\,kB Monitor ROM (\code{E000H--FFFFH}) overlays the \textbf{lower half of VideoRAM} ($Y = 128..255$) for CPU \emph{reads} (CPU writes always pass through to VideoRAM). If software tries to read or read-modify-write a pixel at $Y \ge 128$ while ROM is enabled, it reads Monitor ROM opcodes instead of VideoRAM pixels---corrupting lines, circles, \kw{PAINT}, \kw{POINT}, and \kw{GET}/\kw{PUT}.
 
 GRAFBAS solves this cleanly using system 8255 PPI Port C bit 4 (\code{PC4}) via Bit Set/Reset (BSR) commands on port \code{0F7H}:
 \begin{enumerate}
@@ -60,18 +60,18 @@ GRAFBAS bypasses slow Monitor ROM drawing calls (\code{DPOINT}, \code{INPOL}, \c
 \section{Memory Map \& Resource Budgets}
 % ----------------------------------------------------------------------------
 
-A stock TESLA PMD 85-3 contains \textbf{64\,KB of physical DRAM}: 48\,KB of main RAM (\code{0000H--BFFFH}) and 16\,KB of VideoRAM (\code{C000H--FFFFH}). Under MIKROS 2.2, CCP, BDOS, and BIOS reside at the top of the 48\,KB RAM region (BDOS typically starts around \code{A000H--AC00H}, with its exact address stored at \code{0006H}), providing $\sim$40--43\,KB of Transient Program Area (TPA).
+A stock TESLA PMD 85-3 contains \textbf{64\,kB of physical DRAM}: 48\,kB of main RAM (\code{0000H--BFFFH}) and 16\,kB of VideoRAM (\code{C000H--FFFFH}). Under MIKROS 2.2, CCP, BDOS, and BIOS reside at the top of the 48\,kB RAM region (BDOS typically starts around \code{AC00H--B000H}, with its exact address stored at \code{0006H}), providing $\sim$43--45\,kB of Transient Program Area (TPA).
 
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[font=\sffamily\footnotesize, box/.style={draw=Navy, thick, minimum width=12.4cm, align=center}]
-  \node[box, fill=WarnBg, minimum height=1.05cm] (vram2) at (0,6.2) {\textbf{E000H -- FFFFH (8\,KB)}\\Lower VideoRAM ($Y=128..255$) / Monitor ROM (paged via 8255 \code{PC4})};
-  \node[box, fill=LightBg, minimum height=1.0cm] (vram1) at (0,5.15) {\textbf{C000H -- DFFFH (8\,KB)}\\Upper VideoRAM ($Y=0..127$) + Monitor/MIKROS Scratchpad \code{xx30H..xx3FH}};
-  \node[box, fill=RuleGray!40, minimum height=0.9cm] (cpm) at (0,4.18) {\textbf{A000H+ -- BFFFH}\\MIKROS 2.2 (CCP / BDOS / BIOS) \textemdash\ word at \code{0006H} = TPA Top};
-  \node[box, fill=Teal!15, minimum height=0.88cm] (stk) at (0,3.26) {\textbf{TPA Top $-$ 912\,B}\\CPU Stack (384\,B) + 3 Dynamic CP/M File Slots (3 $\times$ 176\,B = 528\,B)};
+  \node[box, fill=WarnBg, minimum height=1.05cm] (vram2) at (0,6.2) {\textbf{E000H -- FFFFH (8\,kB)}\\Lower VideoRAM ($Y=128..255$) / Monitor ROM (paged via 8255 \code{PC4})};
+  \node[box, fill=LightBg, minimum height=1.0cm] (vram1) at (0,5.15) {\textbf{C000H -- DFFFH (8\,kB)}\\Upper VideoRAM ($Y=0..127$) + Monitor/MIKROS Scratchpad \code{xx30H..xx3FH}};
+  \node[box, fill=RuleGray!40, minimum height=0.9cm] (cpm) at (0,4.18) {\textbf{AC00H+ -- BFFFH}\\MIKROS 2.2 (CCP / BDOS / BIOS) \textemdash\ word at \code{0006H} = TPA Top};
+  \node[box, fill=Teal!15, minimum height=0.88cm] (stk) at (0,3.26) {\textbf{TPA Top $-$ (256\,B + $n \times$ 176\,B)}\\CPU Stack (256\,B) + $n$ Dynamic CP/M File Slots (\code{/F:0..3}, default 3 = 528\,B)};
   \node[box, fill=white, minimum height=1.45cm] (free) at (0,2.06) {\textbf{Free BASIC / Compiled Program Heap}\\Program + Scalars + Arrays $\uparrow$ \qquad $\downarrow$ Dynamic String Pool (\code{RT\_STR\_GC})\\{\scriptsize (\kw{PAINT} dynamically borrows up to 384\,B from the free gap between vars and strings)}};
-  \node[box, fill=Navy!12, minimum height=1.25cm] (bin) at (0,0.68) {\textbf{0100H -- Binary End}\\{\scriptsize \code{GBASIC.COM}: 31,630\,B (\code{7C8EH}) \textbar\ \code{GRT.BIN}: 17,032\,B (\code{4388H})}\\{\scriptsize \code{GBASC.COM}: 16,458\,B (\code{414AH}) + 7\,KB compiler tables $\to$ $\sim$16.8\,KB free code buffer}};
-  \node[box, fill=RuleGray!25, minimum height=0.6cm] (zp) at (0,-0.28) {\textbf{0000H -- 00FFH}: CP/M Page Zero (\code{0000H} WBOOT, \code{0005H} BDOS, \code{005CH} FCB, \code{0080H} Tail)};
+  \node[box, fill=Navy!12, minimum height=1.25cm] (bin) at (0,0.68) {\textbf{0100H -- Resident End}\\{\scriptsize \code{GBASIC.COM}: 31.8\,kB (\code{7D27H}) \textbar\ \code{GRT.BIN}: 17.5\,kB (\code{4537H})}\\{\scriptsize \code{GBASC.COM}: 16.4\,kB (\code{40FEH}) + 7\,kB compiler tables $\to$ $\sim$17+\,kB code RAM}};
+  \node[box, fill=RuleGray!25, minimum height=0.6cm] (zp) at (0,-0.28) {\textbf{0000H -- 00FFH}: CP/M Page Zero (\code{0080H--00FFH} reused as line/DMA buffer!)};
 \end{tikzpicture}
 \caption{TESLA PMD 85-3 / MIKROS 2.2 memory map under GRAFBAS 1.0.}
 \end{figure}
@@ -80,11 +80,11 @@ A stock TESLA PMD 85-3 contains \textbf{64\,KB of physical DRAM}: 48\,KB of main
 \centering
 \begin{tabularx}{\textwidth}{l r r >{\raggedright\arraybackslash}X}
 \toprule
-\textbf{Binary} & \textbf{Size} & \textbf{End Addr} & \textbf{Available TPA Free RAM} \\
+\textbf{Binary} & \textbf{Resident} & \textbf{End Addr} & \textbf{Available TPA Free RAM} \\
 \midrule
-\code{GBASIC.COM} & 31,630\,B & \code{7C8EH} & $\sim$8.1\,KB at \code{A000H} TPA ($\sim$11.1\,KB at \code{AC00H} MIKROS) \\
-\code{GRT.BIN}    & 17,032\,B & \code{4388H} & Linked into every compiled \code{.COM} ($\sim$22.5--25.5\,KB free for code+data) \\
-\code{GBASC.COM}  & 16,458\,B & \code{414AH} & Streams \code{GRT.BIN} from disk $\to$ $\sim$16.8\,KB free compiled code buffer \\
+\code{GBASIC.COM} & 31,783\,B & \code{7D27H} & $\sim$11.5--12.5\,kB on real MIKROS 2.2 (up to $+528$\,B with \code{/F:0}) \\
+\code{GRT.BIN}    & 17,463\,B & \code{4537H} & Linked into every compiled \code{.COM} ($\sim$24--26\,kB free for code+data) \\
+\code{GBASC.COM}  & 16,382\,B & \code{40FEH} & Streams \code{GRT.BIN} from disk $\to$ $\sim$17+\,kB free compiled code buffer \\
 \bottomrule
 \end{tabularx}
 \caption{GRAFBAS 1.0 binary footprints and TPA memory budgets.}

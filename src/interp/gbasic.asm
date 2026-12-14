@@ -31,13 +31,10 @@ PROG_END:       DW PROG_MEM     ; Points to terminating DW 0000H
 LAST_LINE_NUM:  DW 0            ; Current line '.' for EDIT, LIST, AUTO, DELETE
 
 TOK_BUF:        DS 136          ; Temporary buffer for tokenizing input line
-REPL_LINE:      DS 132          ; Raw console input line
+RT_INBUF:       DS 130          ; BDOS 10 / INPUT / USING / EDIT_ORIG scratch
+REPL_LINE       EQU CPM_DMA     ; Reuse CP/M 0080H..00FFH (128B) after startup!
 
-; --- Banner & Messages ---
-MSG_BANNER:
-    DB "GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)", CH_CR, CH_LF, 0
-MSG_BYTES:
-    DB " Bytes free", CH_CR, CH_LF, 0
+; --- Permanent Messages ---
 MSG_OK:
     DB "Ok", CH_CR, CH_LF, 0
 MSG_STOP:
@@ -222,68 +219,19 @@ PRINT_ERR_HALT:
     JMP REPL_TOP
 
 ; ----------------------------------------------------------------------------
-; GBASIC_START: Entry point at 0100H
+; Permanent entry stubs jumped to by one-time GBASIC_START (which lives inside
+; PROG_MEM and is reclaimed as BASIC program RAM the moment PROG_INIT runs!).
 ; ----------------------------------------------------------------------------
-GBASIC_START:
-    ; Set SP from CP/M BDOS top of TPA (0006H) rounded down to page
-    LHLD CPM_BDOS_ADDR
-    MVI L, 0
-    SHLD TOP_STACK
-    SPHL
-    ; Reserve 384 bytes for CPU stack + 528 bytes for CP/M file slots (#1..#3)
-    LXI D, -(0180H + RT_FIO_TOTAL_SZ)
-    DAD D
-    SHLD STR_TOP
-    CALL RT_FIO_INIT
-    LXI H, VARS_ENUM_STRS
-    SHLD STR_ENUM_PTR
-    CALL VARS_RESET_TYPES
-    CALL RT_RESET_USR
+REPL_AUTO_RUN:
     CALL PROG_INIT
-    CALL EXEC_RESET_STACKS
-
-    ; Check if a filename was passed in raw CP/M command tail (0080H)
-    ; (Avoids CP/M 2.2 CCP's 005CH '_' delimiter truncation on names like DEMO_GFX!)
-    LDA CPM_DMA
-    MOV B, A
-    LXI H, CPM_DMA + 1
-    CALL RT_NEXT_CMD_ARG
-    JNC .INTERACTIVE
-    XCHG                        ; HL = arg1 ptr
-    MOV B, C                    ; B = arg1 len
-    LXI D, FILE_FCB
-    CALL RT_PARSE_FCB
-    LDA FILE_FCB+9
-    CPI ' '
-    JNZ .AUTO_LD
-    MVI A, 'B'
-    STA FILE_FCB+9
-    MVI A, 'A'
-    STA FILE_FCB+10
-    MVI A, 'S'
-    STA FILE_FCB+11
-.AUTO_LD:
     CALL LOAD_FROM_FCB
     CALL CMD_RUN_START
     CALL RUN_LOOP
     JMP REPL_OK_RETURN
 
-.INTERACTIVE:
-    LXI H, MSG_BANNER
-    CALL RT_PUTS_Z
-    ; Print free bytes
-    LHLD HEAP_END
-    XCHG
-    LHLD STR_TOP
-    XCHG                        ; DE = STR_TOP, HL = HEAP_END
-    CALL RT_ISUB
-    LXI D, STR_NUMBUF
-    MVI A, 0
-    CALL RT_ITOA
-    XCHG
-    CALL RT_PUTS_Z
-    LXI H, MSG_BYTES
-    CALL RT_PUTS_Z
+REPL_START_INTERACTIVE:
+    CALL PROG_INIT
+    ; Fall through to REPL_OK_RETURN!
 
 ; ----------------------------------------------------------------------------
 ; REPL Loop
@@ -681,6 +629,132 @@ RELINK_LINES:
 
 TOP_STACK:      DW 0A000H
 
-; Start of dynamic BASIC program storage (immediately after interpreter code/data)
+; ============================================================================
+; Start of dynamic BASIC program storage (PROG_MEM).
+; One-time startup code & banner live RIGHT HERE and are immediately reclaimed
+; into free BASIC program RAM once GBASIC_START jumps to REPL_START_INTERACTIVE
+; or REPL_AUTO_RUN! (Classic MBASIC-80 memory trick: ~220 B free RAM!)
+; ============================================================================
 PROG_MEM:
+GBASIC_START:
+    ; Set SP from exact CP/M BDOS top of TPA (0006H)
+    LHLD CPM_BDOS_ADDR
+    SHLD TOP_STACK
+    SPHL
+    ; Parse raw CP/M command tail (0080H) for optional /F:0..3 and startup .BAS
+    XRA A
+    STA .HAS_FILE
+    MVI A, RT_FIO_MAX
+    STA RT_FIO_LIMIT
+    LDA CPM_DMA
+    MOV B, A
+    LXI H, CPM_DMA + 1
+.ARG_LOOP:
+    CALL RT_NEXT_CMD_ARG
+    JNC .ARGS_DONE
+    ; Check for /F:n (C == 4, starts with '/', 'F'/'f', ':', '0'..'3')
+    PUSH H
+    PUSH B
+    MOV A, C
+    CPI 4
+    JNZ .NOT_FOPT
+    PUSH D
+    XCHG                        ; HL = token start
+    MOV A, M
+    CPI '/'
+    JNZ .NOT_FOPT_D
+    INX H
+    MOV A, M
+    ANI 0DFH                    ; Uppercase
+    CPI 'F'
+    JNZ .NOT_FOPT_D
+    INX H
+    MOV A, M
+    CPI ':'
+    JNZ .NOT_FOPT_D
+    INX H
+    MOV A, M
+    SUI '0'
+    CPI RT_FIO_MAX + 1
+    JNC .NOT_FOPT_D
+    STA RT_FIO_LIMIT
+    POP D
+    POP B
+    POP H
+    JMP .ARG_LOOP
+.NOT_FOPT_D:
+    POP D
+.NOT_FOPT:
+    LDA .HAS_FILE
+    ORA A
+    JNZ .SKIP_ARG
+    XCHG                        ; HL = arg ptr
+    MOV B, C                    ; B = arg len
+    LXI D, FILE_FCB
+    CALL RT_PARSE_FCB
+    LDA FILE_FCB+9
+    CPI ' '
+    JNZ .EXT_OK
+    MVI A, 'B'
+    STA FILE_FCB+9
+    MVI A, 'A'
+    STA FILE_FCB+10
+    MVI A, 'S'
+    STA FILE_FCB+11
+.EXT_OK:
+    MVI A, 1
+    STA .HAS_FILE
+.SKIP_ARG:
+    POP B
+    POP H
+    JMP .ARG_LOOP
+
+.ARGS_DONE:
+    ; Reserve 256 B CPU stack + (RT_FIO_LIMIT * 176 B) file slots below TOP_STACK
+    LHLD TOP_STACK
+    LXI D, -0100H
+    DAD D
+    LDA RT_FIO_LIMIT
+    ORA A
+    JZ .NO_FSLOTS
+    MOV B, A
+    LXI D, -RT_FIO_SLOT_SZ
+.SUB_FS:
+    DAD D
+    DCR B
+    JNZ .SUB_FS
+.NO_FSLOTS:
+    SHLD STR_TOP
+    CALL RT_FIO_INIT
+    LXI H, VARS_ENUM_STRS
+    SHLD STR_ENUM_PTR
+    CALL VARS_RESET_TYPES
+    CALL RT_RESET_USR
+    CALL EXEC_RESET_STACKS
+
+    LDA .HAS_FILE
+    ORA A
+    JNZ REPL_AUTO_RUN
+
+    ; Interactive startup: print banner & free bytes (STR_TOP - (PROG_MEM + 2))
+    LXI H, MSG_BANNER
+    CALL RT_PUTS_Z
+    LHLD STR_TOP
+    XCHG                        ; DE = STR_TOP
+    LXI H, PROG_MEM + 2         ; HL = initial HEAP_END after PROG_INIT
+    CALL RT_ISUB                ; HL = DE - HL
+    LXI D, STR_NUMBUF
+    MVI A, 0
+    CALL RT_ITOA
+    XCHG
+    CALL RT_PUTS_Z
+    LXI H, MSG_BYTES
+    CALL RT_PUTS_Z
+    JMP REPL_START_INTERACTIVE
+
+.HAS_FILE:  DB 0
+MSG_BANNER:
+    DB "GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)", CH_CR, CH_LF, 0
+MSG_BYTES:
+    DB " Bytes free", CH_CR, CH_LF, 0
         END

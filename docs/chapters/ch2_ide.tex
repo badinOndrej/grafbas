@@ -5,13 +5,14 @@
 \section{Launching \& Using the REPL}
 Start GRAFBAS from the MIKROS 2.2 command prompt:
 \begin{lstlisting}
-A>GBASIC                    ' Start interactive session
+A>GBASIC                    ' Start interactive session (/F:3 default)
 GRAFBAS 1.0 (PMD 85-3 / MIKROS 2.2)
-8160 Bytes free
+11207 Bytes free
 Ok
 
+A>GBASIC /F:0               ' Reserve 0 data-file slots (+528 bytes extra RAM!)
 A>GBASIC DEMOGFX.BAS        ' Auto-load and run DEMOGFX.BAS immediately
-A>GBASIC C:DONKEY           ' Default extension .BAS is added automatically
+A>GBASIC /F:1 C:DONKEY      ' Combine /F:0..3 with startup .BAS filename
 \end{lstlisting}
 
 At the \code{Ok} prompt, \code{GBASIC.COM} operates in two modes:

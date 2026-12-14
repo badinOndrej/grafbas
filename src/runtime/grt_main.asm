@@ -29,18 +29,18 @@ RT_HDR_STR_TBL:   DW 0             ; 010BH: start of string var/array GC table (
 ; --- Runtime Heap & DATA State ---
 RT_HEAP_PTR:    DW 0            ; Dynamic array allocation pointer
 RT_DATA_CUR:    DW 0            ; Current compiled DATA pointer
-RT_IN_LINE      EQU RT_INBUF + 2 ; Aliases BDOS 10 text buffer (saves 130 B!)
+RT_INBUF        EQU CPM_DMA     ; Reuse CP/M 0080H..00FFH (saves 130 B in GRT.BIN!)
+RT_IN_LINE      EQU RT_INBUF + 2 ; Aliases BDOS 10 text buffer
 
 ; ----------------------------------------------------------------------------
 ; RT_STARTUP: Initialize stack, string pool, zero static vars, run user code!
 ; ----------------------------------------------------------------------------
 RT_STARTUP:
     LHLD CPM_BDOS_ADDR
-    MVI L, 0
-    SPHL                        ; SP = top of TPA (e.g. A000H under MIKROS 2.2)
+    SPHL                        ; SP = exact top of TPA (e.g. A000H..B000H under MIKROS)
     SHLD RT_ERR_SP
-    ; Reserve 384 bytes for stack + 528 bytes for CP/M file slots (#1..#3)
-    LXI D, -(0180H + RT_FIO_TOTAL_SZ)
+    ; Reserve 256 bytes for stack + 528 bytes for CP/M file slots (#1..#3)
+    LXI D, -(0100H + RT_FIO_TOTAL_SZ)
     DAD D
     CALL RT_FIO_INIT            ; Preserves HL (= STR_TOP!)
     PUSH H                      ; Save STR_TOP

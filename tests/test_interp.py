@@ -682,6 +682,17 @@ SYSTEM
         for exp in ["I= 0", "O= 4", "S= 4", "T1= 0", "T2= 4", "N= 0", "E0= 4", "E1= 0", "R= 16"]:
             self.assertIn(exp, out)
 
+    def test_f_switch_reclaims_ram_and_limits_files(self):
+        # /F:0 should give exactly 528 bytes more free RAM than default /F:3
+        # and reject OPEN #1 with ?BN Error (52).
+        sim3 = run_gbasic("PRINT FRE(0)\nSYSTEM\n")
+        sim0 = run_gbasic("PRINT FRE(0)\n10 ON ERROR GOTO 90\n20 OPEN \"O\", #1, \"X.DAT\"\n30 END\n90 PRINT \"E=\";ERR : RESUME NEXT\nRUN\nSYSTEM\n", args="/F:0")
+        m3 = [int(l.strip()) for l in sim3.get_stdout().splitlines() if l.strip().isdigit()]
+        m0 = [int(l.strip()) for l in sim0.get_stdout().splitlines() if l.strip().isdigit()]
+        self.assertTrue(m3 and m0)
+        self.assertEqual(m0[0] - m3[0], 528)
+        self.assertIn("E= 52", sim0.get_stdout())
+
 
 if __name__ == "__main__":
     unittest.main()

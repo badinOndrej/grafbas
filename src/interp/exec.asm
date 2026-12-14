@@ -22,7 +22,7 @@ GOSUB_STK:      DS MAX_GOSUB * 4  ; [saved_txtptr(2), saved_line_ptr(2)]
 ; FOR stack entry (16 bytes):
 ;   [var_slot(2), var_type(1), step(4), limit(4), loop_txtptr(2), loop_line_ptr(2), is_2b(1)]
 FOR_ENTRY_SZ    EQU 16
-MAX_FOR         EQU 10
+MAX_FOR         EQU 8
 FOR_SP:         DW FOR_STK
 FOR_STK:        DS MAX_FOR * FOR_ENTRY_SZ
 

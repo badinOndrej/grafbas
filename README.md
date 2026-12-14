@@ -4,7 +4,7 @@
 
 Projekt obsahuje:
 1. **`GBASIC.COM`** – interaktivní interpret jazyka BASIC (dialekt typu **MBASIC-80 / GW-BASIC**) s přímým ukládáním/načítáním ASCII `.BAS` souborů přes CP/M 2.2 BDOS a rychlou přímou grafikou do videopaměti PMD 85-3.
-2. **`GBASC.COM` + `GRT.BIN`** – **nativní kompilátor** běžící přímo na PMD 85-3 pod MIKROS 2.2, který překládá zdrojové `.BAS` soubory přímo do samostatně spustitelných nativních `.COM` programů ve strojovém kódu Intel 8080 (běhovou knihovnu `GRT.BIN` při linkování proudově připojuje z disku, takže samotný kompilátor zabírá jen ~16 KB RAM a ponechává přes 17 KB pro překládaný kód).
+2. **`GBASC.COM` + `GRT.BIN`** – **nativní kompilátor** běžící přímo na PMD 85-3 pod MIKROS 2.2, který překládá zdrojové `.BAS` soubory přímo do samostatně spustitelných nativních `.COM` programů ve strojovém kódu Intel 8080 (běhovou knihovnu `GRT.BIN` při linkování proudově připojuje z disku, takže samotný kompilátor zabírá jen ~16.4 kB RAM a ponechává přes 17 kB pro překládaný kód).
 3. **`tools/asm8080.py` a `tools/pmd_sim.py`** – vlastní čistý dvoupřechodový cross-assembler pro Intel 8080 a hardwarový simulátor PMD 85-3 + MIKROS 2.2 (včetně emulace překryvu Monitor ROM / VideoRAM na `E000H–FFFFH` přes `PC4` obvodu 8255 a exportu obrazovky 288×256 do PNG).
 4. **`docs/GRAFBAS_Manual.pdf`** – kompletní referenční příručka v angličtině (47 stran, A–Z reference všech příkazů a funkcí, grafika/blitter, diskové I/O, kompilátor i rozhraní strojového kódu 8080; generovaná přes `make manual` z `docs/grafbas_manual.tex`).
 
@@ -17,7 +17,7 @@ Vestavěný MONITOR v PMD 85-3 (`E000H–FFFFH`) nabízí základní podprogramy
 - **Přímá adresace VideoRAM (`C000H–FFFFH`, 288×256 px, 48 viditelných bajtů na řádek, krok 64 B):**
   - Kompaktní posuvně-odečítací výpočet buňky a bitové masky (`GFX_X_TO_COL_BIT`, 54 B) a bitové posuvy adresy řádku (`H = 0C0H | (y >> 2)`, `L = ((y & 3) << 6) | col`) bez drahého 16bitového dělení i bez velkých tabulek.
 - **Bezpečné stránkování AllRAM na PMD 85-3 (`E000H–FFFFH`):**
-  - Na PMD 85-3 se dolní polovina VideoRAM (`y = 128..255`, adresy `E000H–FFFFH`) překrývá s 8 KB ROM MONITORu. Čtení této oblasti při připojené ROM čte kód MONITORu místo pixelů.
+  - Na PMD 85-3 se dolní polovina VideoRAM (`y = 128..255`, adresy `E000H–FFFFH`) překrývá s 8 kB ROM MONITORu. Čtení této oblasti při připojené ROM čte kód MONITORu místo pixelů.
   - Rutiny `GFX_ENTER_VRAM` / `GFX_LEAVE_VRAM` bezpečně uloží stav bitu `PC4` systémového obvodu 8255 (`0F6H`), přepnou do režimu AllRAM pomocí BSR (`08H -> OUT 0F7H`) jednou na začátku grafické operace a po skončení obnoví původní stav (`09H -> OUT 0F7H`).
 - **Ochrana systémového zápisníku MONITORu / MIKROSu:**
   - Každý řádek VideoRAM má 48 viditelných bajtů (`xx00H..xx2FH`) a 16 skrytých bajtů (`xx30H..xx3FH`), kde sídlí proměnné MONITORu a systému (`C030H–C1FFH`).
@@ -123,9 +123,9 @@ A>DEMOGFX
 ```
 
 ### Paměťové nároky (TPA `0100H..A000H`+ pod MIKROS 2.2)
-- `GBASIC.COM`: **~30.1 KB** (`30 783 B`, **~9.0 KB** volné RAM při `A000H`, ~12 KB na reálném MIKROSu; souborové buffery a zásobník pro `PAINT` jsou alokovány dynamicky, řetězcový GC průběžně uvolňuje nepoužívané řetězce).
-- `GBASC.COM`: **~15.9 KB** (`16 304 B`, při linkování proudově načítá `GRT.BIN` z aktuálního disku nebo `A:` → přes **17 KB** volné RAM pro generovaný strojový kód!).
-- Výsledný kompilovaný `.COM`: **~15.9 KB** běhová knihovna `GRT.BIN` (`16 271 B`) + nativní strojový kód uživatele (~54× rychlejší smyčky než v interpretu!).
+- `GBASIC.COM`: **~31.8 kB** rezidentně (`31 783 B` po uvolnění startovacího kódu v `PROG_MEM`, **~12 kB** volné RAM na reálném PMD 85-3 / MIKROS 2.2; s přepínačem `GBASIC /F:0` dalších **+528 B** volné RAM; zásobník pro `PAINT` se alokuje dynamicky a řetězcový GC průběžně kompaktuje paměť).
+- `GBASC.COM`: **~16.4 kB** (`16 382 B`, při linkování proudově načítá `GRT.BIN` z aktuálního disku nebo `A:` → přes **17 kB** volné RAM pro generovaný strojový kód!).
+- Výsledný kompilovaný `.COM`: **~17.5 kB** běhová knihovna `GRT.BIN` (`17 463 B`) + nativní strojový kód uživatele (~53× rychlejší smyčky než v interpretu!).
 
 ---
 

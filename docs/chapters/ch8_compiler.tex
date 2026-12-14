@@ -16,7 +16,7 @@ A>DONKEY                          ' Execute standalone native 8080 binary!
 \end{lstlisting}
 
 \begin{notebox}[Streaming \code{GRT.BIN} from Disk]
-At link time, \code{GBASC.COM} streams the 17.0\,KB runtime library \code{GRT.BIN} from the current drive (automatically falling back to \code{A:GRT.BIN}) straight into the output \code{.COM} file. Because \code{GRT.BIN} is not embedded inside \code{GBASC.COM}, the compiler itself is only \code{16.5\,KB}, leaving \textbf{$\sim$16.8\,KB} of free TPA RAM for generated machine code---enough for large multi-hundred-line programs like \code{DONKEY.BAS} (154 lines $\to$ 7,496\,B of native 8080 machine code).
+At link time, \code{GBASC.COM} streams the 17.5\,kB runtime library \code{GRT.BIN} from the current drive (automatically falling back to \code{A:GRT.BIN}) straight into the output \code{.COM} file. Because \code{GRT.BIN} is not embedded inside \code{GBASC.COM}, the compiler itself is only \code{16.4\,kB}, leaving \textbf{$\sim$17+\,kB} of free TPA RAM for generated machine code---enough for large multi-hundred-line programs like \code{DONKEY.BAS} (154 lines $\to$ 7,496\,B of native 8080 machine code).
 \end{notebox}
 
 % ----------------------------------------------------------------------------
@@ -25,7 +25,7 @@ At link time, \code{GBASC.COM} streams the 17.0\,KB runtime library \code{GRT.BI
 
 Every compiled \code{.COM} executable starts at \code{0100H} with a flat, zero-relocation linear layout:
 \begin{center}\small
-  \code{[0100H: GRT.BIN (17,032 B)]} $\to$ \code{[Native 8080 Code]} $\to$ \code{[Packed DATA]} \\[3pt]
+  \code{[0100H: GRT.BIN (17,463 B)]} $\to$ \code{[Native 8080 Code]} $\to$ \code{[Packed DATA]} \\[3pt]
   $\to$ \code{[GC String Root Table]} $\to$ \code{[Zeroed Static Vars]} $\to$ \code{[Dynamic Arrays $\uparrow$ \dots\ $\downarrow$ String Pool]}
 \end{center}
 

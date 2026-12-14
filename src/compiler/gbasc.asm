@@ -13,6 +13,7 @@
         INCLUDE "tokens.inc"
         INCLUDE "grt_equ.inc"
         INCLUDE "cpm_io.asm"
+RT_INBUF:       DS 130          ; BDOS 10 / scratch buffer (compiler uses 0080H for args)
         INCLUDE "int16.asm"
         INCLUDE "float32.asm"
         INCLUDE "tokenizer.asm"
